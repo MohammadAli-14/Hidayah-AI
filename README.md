@@ -1,3 +1,10 @@
+> [!NOTE]
+> **Version Notice (v1.0 Prototype)**
+> This repository holds **Hidayah AI v1.0** (the original Streamlit + FAISS prototype).
+> An updated **v2.0** version—built with LanceDB hybrid retrieval, deterministic pre-gates, a QLoRA-tuned **HidayahLM-3B** model, FastAPI, and Next.js—is currently kept in a private repository while I prepare the accompanying manuscript, and will be shared here once ready.
+>
+> Academic advisors or reviewers are welcome to reach out at `mohammedali5072008@gmail.com` for a private walkthrough.
+
 # Hidayah AI: The Royal Divine Library 🕌
 
 **Hidayah AI** is a premium Ramadan Research Companion designed for deep Quranic immersion. Beyond a simple reader, it is a sophisticated AI-orchestrated environment that transforms scholarly study into a world-class, aesthetic experience.
