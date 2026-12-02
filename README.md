@@ -2,8 +2,6 @@
 
 Multilingual Islamic research assistant built with Streamlit, Google Gemini, FAISS vector search over uploaded PDFs, Tavily web search, and AlQuran.cloud trilingual audio.
 
-![Hidayah AI Interface](Hadayah%20AI.png)
-
 ## Architecture
 
 ```mermaid
