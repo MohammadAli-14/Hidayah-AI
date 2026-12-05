@@ -1,5 +1,5 @@
 """
-Hidayah AI — Configuration & Constants
+Hidayah AI - Configuration & Constants
 Loads environment variables, defines model names, color palette, and Juz metadata.
 """
 
@@ -132,16 +132,15 @@ _APP_DIR = Path(__file__).resolve().parent.parent
 LOGO_PATH = _APP_DIR / "Hadayah AI.png"
 
 
-def get_logo_svg(theme_key: str = "midnight", size: int = 52, compact: bool = False) -> str:
-    """Return a theme-aware inline SVG brand mark (Rub el Hizb + Open Mushaf, no eye/raster)."""
-    tokens = THEMES.get(theme_key, THEMES["midnight"])
+def get_logo_svg_raw(theme_key: str = "parchment", size: int = 64) -> str:
+    """Return the raw inline SVG markup for the Hidayah AI Rub el Hizb brand mark."""
+    tokens = THEMES.get(theme_key, THEMES["parchment"])
     gold = tokens["tier_quran_accent"]
     emerald = tokens["tier_hadith_accent"]
     surface = tokens["bg_mushaf"]
     ink = tokens["text_primary"]
-    muted = tokens["text_muted"]
 
-    svg_raw = f"""<svg width="{size}" height="{size}" viewBox="0 0 64 64" fill="none" xmlns="http://www.w3.org/2000/svg">
+    return f"""<svg width="{size}" height="{size}" viewBox="0 0 64 64" fill="none" xmlns="http://www.w3.org/2000/svg">
   <rect x="14" y="14" width="36" height="36" rx="3" stroke="{gold}" stroke-width="2.2" fill="{surface}"/>
   <rect x="14" y="14" width="36" height="36" rx="3" transform="rotate(45 32 32)" stroke="{gold}" stroke-width="2.2" fill="{surface}" fill-opacity="0.88"/>
   <circle cx="32" cy="32" r="15" stroke="{emerald}" stroke-width="1.2" stroke-opacity="0.65"/>
@@ -152,6 +151,22 @@ def get_logo_svg(theme_key: str = "midnight", size: int = 52, compact: bool = Fa
   <line x1="37.5" y1="20.5" x2="35.7" y2="23.2" stroke="{gold}" stroke-width="1.4" stroke-linecap="round"/>
 </svg>""".strip()
 
+
+def get_logo_favicon_data_uri(theme_key: str = "parchment") -> str:
+    """Return the brand mark as a base64 SVG data URI suitable for st.set_page_config(page_icon=...)."""
+    svg_raw = get_logo_svg_raw(theme_key=theme_key, size=64)
+    b64_svg = base64.b64encode(svg_raw.encode("utf-8")).decode("ascii")
+    return f"data:image/svg+xml;base64,{b64_svg}"
+
+
+def get_logo_svg(theme_key: str = "parchment", size: int = 52, compact: bool = False) -> str:
+    """Return a theme-aware inline SVG brand mark (Rub el Hizb + Open Mushaf, no eye/raster)."""
+    tokens = THEMES.get(theme_key, THEMES["parchment"])
+    gold = tokens["tier_quran_accent"]
+    ink = tokens["text_primary"]
+    muted = tokens["text_muted"]
+
+    svg_raw = get_logo_svg_raw(theme_key=theme_key, size=size)
     b64_svg = base64.b64encode(svg_raw.encode("utf-8")).decode("ascii")
     svg_emblem = (
         f'<img src="data:image/svg+xml;base64,{b64_svg}" width="{size}" height="{size}" '
@@ -267,7 +282,7 @@ HADITH_COLLECTIONS = {
 
 # ── Quran.com v4 API ──────────────────────────────────────────
 QURANCOM_API_BASE = "https://api.quran.com/api/v4"
-# Quran.com tafsir resource IDs — real English/Urdu tafseer (not just translations)
+# Quran.com tafsir resource IDs - real English/Urdu tafseer (not just translations)
 QURANCOM_TAFSIRS = {
     "en": [
         {"id": 169, "name": "Tafsir Ibn Kathir", "language": "en"},

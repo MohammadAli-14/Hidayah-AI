@@ -1,5 +1,5 @@
 """
-Hidayah AI — Hadith & Commentary Retrieval Adapter
+Hidayah AI - Hadith & Commentary Retrieval Adapter
 Primary Hadith: sunnah.com API (verified hadith with grades) or sunnah.com web fallback.
 Separate Commentary: Tavily web search restricted to scholarly commentary domains.
 """
@@ -95,7 +95,7 @@ def _fetch_tavily_domain_results(
         normalized.append(
             normalize_hadith(
                 source_name=source_name,
-                title=title or f"Related Reference — {surah_name} {ayah_number}",
+                title=title or f"Related Reference - {surah_name} {ayah_number}",
                 excerpt=content,
                 url=url,
                 language="en",

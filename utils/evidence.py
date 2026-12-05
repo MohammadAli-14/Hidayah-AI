@@ -1,5 +1,5 @@
 """
-Hidayah AI — Evidence Normalization & Epistemic Guardrails
+Hidayah AI - Evidence Normalization & Epistemic Guardrails
 Normalizes Tafseer/Hadith payloads, classifies Hadith authentication grades,
 filters fabricated narrations, and detects fiqh/ruling queries.
 """
@@ -71,13 +71,13 @@ def format_confidence(
     if hadith_grade:
         bucket = classify_hadith_grade(hadith_grade)
         if bucket == "sahih":
-            base = "High — Sahih"
+            base = "High - Sahih"
         elif bucket == "hasan":
-            base = "Moderate — Hasan"
+            base = "Moderate - Hasan"
         elif bucket == "daif":
-            base = "Low — Da'if (Weak)"
+            base = "Low - Da'if (Weak)"
         elif bucket == "mawdu":
-            base = "Rejected — Fabricated"
+            base = "Rejected - Fabricated"
         else:
             base = f"Graded: {hadith_grade}"
     elif normalized_status in {"verified", "domain_verified"} and normalized_type == "tafsir":

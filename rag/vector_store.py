@@ -1,5 +1,5 @@
 """
-Hidayah AI — FAISS Vector Store
+Hidayah AI - FAISS Vector Store
 Embeds text chunks in batches using Gemini embeddings and stores in a FAISS index.
 """
 

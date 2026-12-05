@@ -1,5 +1,5 @@
 """
-Hidayah AI — Quran Data Integration (AlQuran.cloud + Quran.com v4)
+Hidayah AI - Quran Data Integration (AlQuran.cloud + Quran.com v4)
 Fetches Juz or Surah data concurrently without caching transient failures.
 """
 

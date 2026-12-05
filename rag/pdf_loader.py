@@ -1,5 +1,5 @@
 """
-Hidayah AI — PDF Loader & Chunker
+Hidayah AI - PDF Loader & Chunker
 Extracts text from uploaded PDFs and splits into chunks for RAG.
 """
 

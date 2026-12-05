@@ -1,5 +1,5 @@
 """
-Hidayah AI — Verse Context Panel
+Hidayah AI - Verse Context Panel
 Renders active-tab-only Tafseer, Authenticated Related Hadith (Mawdu filtered, Da'if collapsed),
 and separated Web Commentary for the inspected ayah.
 """
@@ -108,7 +108,7 @@ def render_verse_context_panel(current_ayah: dict):
     if not current_ayah:
         return
 
-    tokens = THEMES.get(st.session_state.get("theme", "midnight"), THEMES["midnight"])
+    tokens = THEMES.get(st.session_state.get("theme", "parchment"), THEMES["parchment"])
     surah_name = current_ayah.get("surah_name", "")
     surah_number = current_ayah.get("surah_number", 0)
     ayah_number = current_ayah.get("number_in_surah", 0)

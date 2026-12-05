@@ -2,6 +2,16 @@
 
 Multilingual Islamic research assistant built with Streamlit, Google Gemini, FAISS vector search over uploaded PDFs, Tavily web search, and AlQuran.cloud trilingual audio.
 
+![Hidayah AI Mushaf Parchment UI](docs/assets/ui-preview.png)
+
+## Key Features
+
+- **Trilingual Mushaf Display:** Uthmani and Indo-Pak Arabic scripts paired with English (Muhammad Asad) and Urdu Nastaliq (Fateh Muhammad Jalandhry) translations.
+- **Dual Reading Themes:** Light **Mushaf Parchment** (default) and dark **Midnight** theme, plus adjustable reading text scale and a **30-Day Khatam Tracker**.
+- **Synchronized Sticky Audio Player:** Arabic recitation (Mishary Rashid Alafasy) and English/Urdu audio with **Focus Active Ayah** mode (synced to playback) and 5-ayah page auto-scroll.
+- **Epistemic Guardrails & Verse Context:** Per-ayah Tafsir, grade-labeled Hadith (`Sahih`, `Hasan`, `Da'if`), and domain-trusted commentary displayed separately from AI summaries.
+- **Scholar AI + PDF RAG:** Intent-routed Q&A grounded in Quranic verses, uploaded Tafsir/Fiqh PDFs (FAISS), and Tavily web research.
+
 ## Architecture
 
 ```mermaid
@@ -31,6 +41,7 @@ flowchart LR
 | `utils/` | Clients for AlQuran.cloud, Quran.com, Hadith, Sunnah.com, Tafsir APIs, retry/sanitization, and config |
 | `ui/` | Sidebar, header, trilingual Quran view, verse context panel, audio player, and chat panel |
 | `components/audio_player/` | Custom frontend component for synchronized Arabic, English, and Urdu audio playback |
+| `tests/` | UI, theme, SVG logo, audio-ayah sync, and epistemic guardrail tests (`pytest`) |
 
 ## Local Quickstart
 
@@ -61,6 +72,12 @@ Requires Python 3.10 or newer.
    ```
 
    To verify the pipeline, ask `"Show me verse 255 of Al-Baqarah"` to test `VERSE_LOOKUP`, or upload a Tafsir/Fiqh PDF in the sidebar and ask `"Summarize the document"` to test `PDF_ANALYSIS` with FAISS.
+
+4. Run the test suite:
+
+   ```bash
+   pytest -v
+   ```
 
 ## Version Status
 

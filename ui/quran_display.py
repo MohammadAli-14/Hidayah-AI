@@ -1,5 +1,5 @@
 """
-Hidayah AI — Quran Display Component
+Hidayah AI - Quran Display Component
 Renders the Mushaf-first trilingual display: Arabic (RTL, right pane in desktop),
 English + Urdu Nastaliq translations (left pane), Surah/Bismillah banners,
 Sajdah markers, pagination, and decoupled per-ayah context selection.
@@ -38,8 +38,8 @@ def _render_empty_state(tokens: dict):
 
 def render_quran_view(ayahs: list[dict], current_index: int = 0):
     """Render the Mushaf-first Quran display with pagination and per-ayah context sync."""
-    theme_key = st.session_state.get("theme", "midnight")
-    tokens = THEMES.get(theme_key, THEMES["midnight"])
+    theme_key = st.session_state.get("theme", "parchment")
+    tokens = THEMES.get(theme_key, THEMES["parchment"])
 
     if not ayahs:
         _render_empty_state(tokens)
@@ -47,8 +47,9 @@ def render_quran_view(ayahs: list[dict], current_index: int = 0):
 
     total = len(ayahs)
     safe_index = min(max(current_index, 0), total - 1)
-    start = (safe_index // AYAHS_PER_PAGE) * AYAHS_PER_PAGE
-    end = min(start + AYAHS_PER_PAGE, total)
+    page_size = 1 if st.session_state.get("focus_active_ayah", True) else AYAHS_PER_PAGE
+    start = (safe_index // page_size) * page_size
+    end = min(start + page_size, total)
     page_ayahs = ayahs[start:end]
     st.session_state.visible_ayah_window = page_ayahs
 
@@ -70,7 +71,8 @@ def render_quran_view(ayahs: list[dict], current_index: int = 0):
 
     for i, ayah in enumerate(page_ayahs):
         actual_idx = start + i
-        is_playing = st.session_state.get("is_playing", False) and actual_idx == st.session_state.get("current_ayah_index", 0)
+        is_current = actual_idx == safe_index
+        is_playing = st.session_state.get("is_playing", False) and is_current
         is_inspected = actual_idx == inspected_idx
 
         surah_num = ayah.get("surah_number", 0)
@@ -121,6 +123,12 @@ def render_quran_view(ayahs: list[dict], current_index: int = 0):
                 f'background:{tokens["tier_quran_badge_bg"]};border:1px solid {tokens["tier_quran_border"]};'
                 f'padding:0.12rem 0.5rem;border-radius:999px;">▶ Playing</span>'
             )
+        elif is_current:
+            status_badges.append(
+                f'<span style="font-size:0.7rem;font-weight:700;color:{tokens["tier_quran_accent"]};'
+                f'background:{tokens["tier_quran_badge_bg"]};border:1px solid {tokens["tier_quran_border"]};'
+                f'padding:0.12rem 0.5rem;border-radius:999px;">Active Ayah</span>'
+            )
         if is_inspected:
             status_badges.append(
                 f'<span style="font-size:0.7rem;font-weight:700;color:{tokens["tier_hadith_accent"]};'
@@ -141,7 +149,7 @@ def render_quran_view(ayahs: list[dict], current_index: int = 0):
 
         active_outline = (
             f"border-inline-end: 4px solid {tokens['tier_quran_accent']};"
-            if is_playing
+            if is_current
             else (f"border-inline-end: 4px solid {tokens['tier_hadith_accent']};" if is_inspected else "")
         )
 
@@ -230,7 +238,7 @@ def render_quran_view(ayahs: list[dict], current_index: int = 0):
 
         grid_cols = "1fr 1fr" if has_translations else "1fr"
         rows_html += f"""
-        <div class="verse-row" style="
+        <div id="ayah-card-{actual_idx}" data-ayah-idx="{actual_idx}" class="verse-row" style="
             display: grid;
             grid-template-columns: {grid_cols};
             border-bottom: 1px solid {tokens['border_subtle']};
@@ -244,6 +252,17 @@ def render_quran_view(ayahs: list[dict], current_index: int = 0):
     st.html(
         f"""
         <style>
+            .st-key-sticky_audio_bar {{
+                position: sticky;
+                top: 0;
+                z-index: 40;
+                background: {tokens['bg_app']};
+                padding-top: 0.2rem;
+                padding-bottom: 0.2rem;
+            }}
+            .verse-row {{
+                scroll-margin-top: 165px;
+            }}
             @media (max-width: 768px) {{
                 .verse-row {{
                     grid-template-columns: 1fr !important;
@@ -270,6 +289,31 @@ def render_quran_view(ayahs: list[dict], current_index: int = 0):
         """
     )
 
+    if st.session_state.get("_scroll_to_ayah") == safe_index:
+        st.session_state._scroll_to_ayah = None
+        if page_size > 1:
+            st.html(
+                f"""
+                <script>
+                    (function() {{
+                        var attempts = 0;
+                        function tryScroll() {{
+                            var target = document.getElementById("ayah-card-{safe_index}") || document.querySelector('[data-ayah-idx="{safe_index}"]');
+                            if (target) {{
+                                target.scrollIntoView({{ behavior: "smooth", block: "start" }});
+                                return;
+                            }}
+                            if (attempts++ < 15) {{
+                                window.requestAnimationFrame(tryScroll);
+                            }}
+                        }}
+                        window.requestAnimationFrame(tryScroll);
+                    }})();
+                </script>
+                """,
+                unsafe_allow_javascript=True,
+            )
+
     # ── Pagination Controls ───────────────────────────────────
     st.markdown("<div style='height: 0.65rem;'></div>", unsafe_allow_html=True)
     col_prev, col_info, col_next = st.columns([1, 2, 1], vertical_alignment="center")
@@ -277,18 +321,22 @@ def render_quran_view(ayahs: list[dict], current_index: int = 0):
     with col_prev:
         if start > 0:
             if st.button("◀ Previous", key="prev_page", use_container_width=True):
-                new_idx = max(0, start - AYAHS_PER_PAGE)
+                new_idx = max(0, start - page_size)
                 st.session_state.current_ayah_index = new_idx
                 st.session_state.inspected_ayah_index = new_idx
                 st.session_state.last_ayah = new_idx
                 st.rerun()
 
     with col_info:
-        page_num = (start // AYAHS_PER_PAGE) + 1
-        total_pages = (total + AYAHS_PER_PAGE - 1) // AYAHS_PER_PAGE
+        if page_size == 1:
+            info_text = f"Ayah {safe_index + 1} of {total}"
+        else:
+            page_num = (start // page_size) + 1
+            total_pages = (total + page_size - 1) // page_size
+            info_text = f"Page {page_num} of {total_pages} · Ayahs {start+1}-{end} of {total}"
         st.html(
             f'<p style="text-align:center; color:{tokens["text_muted"]}; font-size:0.82rem; margin:0.35rem 0;">'
-            f'Page {page_num} of {total_pages} · Ayahs {start+1}–{end} of {total}</p>'
+            f'{info_text}</p>'
         )
 
     with col_next:
@@ -299,23 +347,24 @@ def render_quran_view(ayahs: list[dict], current_index: int = 0):
                 st.session_state.last_ayah = end
                 st.rerun()
 
-    # ── Per-Ayah Context Selector (Decoupled from Audio) ──────
-    st.html(
-        f'<p style="color:{tokens["text_muted"]}; font-size:0.74rem; font-weight:700; '
-        f'text-transform:uppercase; letter-spacing:0.08em; margin:0.6rem 0 0.35rem 0;">'
-        f'Inspect Tafseer &amp; Hadith For Verse:</p>'
-    )
-    selector_cols = st.columns(len(page_ayahs))
-    for i, ayah in enumerate(page_ayahs):
-        actual_idx = start + i
-        s_num = ayah.get("surah_number", 0)
-        a_num = ayah.get("number_in_surah", 0)
-        is_sel = actual_idx == inspected_idx
-        btn_label = f"● {s_num}:{a_num}" if is_sel else f"{s_num}:{a_num}"
-        with selector_cols[i]:
-            if st.button(btn_label, key=f"inspect_ayah_{actual_idx}", use_container_width=True):
-                st.session_state.inspected_ayah_index = actual_idx
-                st.rerun()
+    # ── Per-Ayah Context Selector (Multi-Ayah Page Mode) ──────
+    if len(page_ayahs) > 1:
+        st.html(
+            f'<p style="color:{tokens["text_muted"]}; font-size:0.74rem; font-weight:700; '
+            f'text-transform:uppercase; letter-spacing:0.08em; margin:0.6rem 0 0.35rem 0;">'
+            f'Inspect Tafseer &amp; Hadith For Verse:</p>'
+        )
+        selector_cols = st.columns(len(page_ayahs))
+        for i, ayah in enumerate(page_ayahs):
+            actual_idx = start + i
+            s_num = ayah.get("surah_number", 0)
+            a_num = ayah.get("number_in_surah", 0)
+            is_sel = actual_idx == inspected_idx
+            btn_label = f"● {s_num}:{a_num}" if is_sel else f"{s_num}:{a_num}"
+            with selector_cols[i]:
+                if st.button(btn_label, key=f"inspect_ayah_{actual_idx}", use_container_width=True):
+                    st.session_state.inspected_ayah_index = actual_idx
+                    st.rerun()
 
     # ── Tafseer + Hadith + Web Commentary Panel ───────────────
     try:

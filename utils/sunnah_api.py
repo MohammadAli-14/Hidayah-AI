@@ -1,5 +1,5 @@
 """
-Hidayah AI — Sunnah.com Hadith API Adapter
+Hidayah AI - Sunnah.com Hadith API Adapter
 Fetches authenticated hadith with grades from the sunnah.com REST API.
 Provides verified hadith text with narrator chains and scholarly grades.
 
@@ -81,7 +81,7 @@ def search_hadith_by_keyword(
         List of normalized hadith evidence dicts.
     """
     if not SUNNAH_API_KEY:
-        log.warning("SUNNAH_API_KEY not configured — skipping sunnah.com search")
+        log.warning("SUNNAH_API_KEY not configured - skipping sunnah.com search")
         return []
 
     headers = _get_headers()
@@ -146,7 +146,7 @@ def search_hadith_by_keyword(
                 scored_results.append((
                     score,
                     normalize_hadith(
-                        source_name=f"Sunnah.com — {collection_display}",
+                        source_name=f"Sunnah.com - {collection_display}",
                         title=f"{collection_display} {hadith_number}",
                         excerpt=text.strip(),
                         url=canonical_url,
@@ -155,7 +155,7 @@ def search_hadith_by_keyword(
                         canonical_url=canonical_url,
                         link_type="api_verified",
                         canonical_status=_grade_to_confidence(grade),
-                        authority="Hadith Corpus — Authenticated",
+                        authority="Hadith Corpus - Authenticated",
                         metadata={
                             "collection": coll_name,
                             "collection_name": collection_display,
@@ -225,7 +225,7 @@ def fetch_hadith_by_reference(
         canonical_url = f"https://sunnah.com/{collection}/{book_number}/{hadith_number}" if book_number else f"https://sunnah.com/{collection}"
 
         return normalize_hadith(
-            source_name=f"Sunnah.com — {collection_display}",
+            source_name=f"Sunnah.com - {collection_display}",
             title=f"{collection_display} {hadith_number}",
             excerpt=text.strip(),
             url=canonical_url,
@@ -234,7 +234,7 @@ def fetch_hadith_by_reference(
             canonical_url=canonical_url,
             link_type="api_verified",
             canonical_status=_grade_to_confidence(grade),
-            authority="Hadith Corpus — Authenticated",
+            authority="Hadith Corpus - Authenticated",
             metadata={
                 "collection": collection,
                 "collection_name": collection_display,

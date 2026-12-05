@@ -1,5 +1,5 @@
 """
-Hidayah AI — Web Search Tool
+Hidayah AI - Web Search Tool
 Wraps the Tavily API for fetching scholarly Islamic content from the web.
 """
 
