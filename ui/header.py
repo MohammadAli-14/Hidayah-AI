@@ -52,7 +52,11 @@ def render_header(ayahs: list[dict], current_index: int = 0):
         scope_badge = f"Surah {surah_num}{rev_suffix}" if surah_num else "Surah"
 
     # ── Row 1: Inline Header + Scholar Toggle ─────────────────────
-    col_title, col_scholar = st.columns([0.76, 0.24], vertical_alignment="center")
+    is_open = st.session_state.get("show_scholar_agent", False)
+    col_title, col_scholar = st.columns(
+        [0.72, 0.28] if is_open else [0.76, 0.24],
+        vertical_alignment="center",
+    )
 
     with col_title:
         st.html(
@@ -86,15 +90,19 @@ def render_header(ayahs: list[dict], current_index: int = 0):
         )
 
     with col_scholar:
-        is_open = st.session_state.get("show_scholar_agent", False)
-        btn_label = "Close Scholar AI ✕" if is_open else "Open Scholar AI"
+        btn_label = "✕ Scholar" if is_open else "Open Scholar AI"
         if st.button(btn_label, key="btn_toggle_scholar_header", use_container_width=True):
             st.session_state.show_scholar_agent = not is_open
             st.rerun()
 
     # ── Row 2: Inline Reading Controls + Secondary Popover ────────
+    row2_weights = (
+        [1.6, 1.25, 0.65, 0.65, 1.35, 1.15]
+        if is_open
+        else [1.7, 1.3, 0.7, 0.7, 1.4, 1.05]
+    )
     c_theme, c_script, c_en, c_ur, c_audio, c_prefs = st.columns(
-        [1.75, 1.35, 0.72, 0.72, 1.45, 0.85],
+        row2_weights,
         vertical_alignment="center",
     )
 

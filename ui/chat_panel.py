@@ -225,7 +225,7 @@ def _render_message(msg: dict, tokens: dict):
                 margin-top:0.35rem; margin-bottom:0.25rem; font-family:Inter, sans-serif;
             ">
                 <span style="font-size:0.72rem; font-weight:700; color:{tokens['tier_ai_accent']}; text-transform:uppercase; letter-spacing:0.06em;">
-                    🤖 AI Research Draft
+                    ✦ AI Research Draft
                 </span>
                 <span style="font-size:0.7rem; color:{tokens['text_muted']};">{escape_html(timestamp)}</span>
                 {badge_html}
@@ -233,7 +233,7 @@ def _render_message(msg: dict, tokens: dict):
             """
         )
 
-        with st.container(border=True):
+        with st.container(border=False):
             if is_pdf:
                 st.info("📄 Based on user-uploaded PDF · not verified Islamic scholarship.")
             st.markdown(answer_body)
@@ -297,7 +297,7 @@ def _process_query(query: str, ayahs: list[dict]):
             result = query_pdf(query, index, chunks, pdf_name=active_pdf_name or "Uploaded PDF")
         else:
             result = {
-                "answer": "⚠️ No PDF uploaded yet. Please upload a PDF using the **Research PDF Analysis** panel below.",
+                "answer": "⚠️ No PDF uploaded yet. Please attach a PDF using the paperclip icon in the chat box below.",
                 "sources": [],
                 "is_fiqh_or_ruling": False,
             }
@@ -336,8 +336,29 @@ def _process_query(query: str, ayahs: list[dict]):
     })
 
 
+def _index_uploaded_pdf(uploaded_file) -> bool:
+    """Extract, chunk, and index an uploaded PDF into session state."""
+    with st.spinner("Processing PDF..."):
+        chunks = extract_and_chunk(uploaded_file)
+        if not chunks:
+            st.error("Failed to extract text from PDF.")
+            return False
+        index, embeddings = build_index(chunks)
+        if isinstance(index, str) and "429" in index:
+            st.error("Scholar Agent is currently resting. Please wait a moment and try again.")
+            return False
+        if index is None:
+            st.error("Embedding failed. Please check your connection and try again.")
+            return False
+        st.session_state.faiss_index = index
+        st.session_state.pdf_chunks = chunks
+        st.session_state.pdf_embeddings = embeddings
+        st.session_state.uploaded_pdf_name = uploaded_file.name
+        return True
+
+
 def render_chat_panel(ayahs: list[dict]):
-    """Render the Scholar AI panel with bottom-anchored input."""
+    """Render the Scholar AI panel with bottom-anchored input and inline PDF attachment."""
     tokens = THEMES.get(st.session_state.get("theme", "parchment"), THEMES["parchment"])
     _render_chat_header(tokens)
 
@@ -350,7 +371,7 @@ def render_chat_panel(ayahs: list[dict]):
                     "role": "assistant",
                     "content": (
                         "Assalamu Alaykum. I am your AI research assistant. Ask about the visible verses, "
-                        "cross-reference Tafsir and Hadith, or upload a scholarly PDF below. "
+                        "cross-reference Tafsir and Hadith, or attach a scholarly PDF in the chat box below. "
                         "Primary texts and AI synthesis are kept visibly separate for verification."
                     ),
                     "timestamp": datetime.now().strftime("%I:%M %p"),
@@ -364,7 +385,7 @@ def render_chat_panel(ayahs: list[dict]):
             for msg in st.session_state.chat_history:
                 _render_message(msg, tokens)
 
-    # ── Bottom-Anchored Chat Input ────────────────────────────
+    # ── Bottom-Anchored Chat Input with Built-In PDF Attach ──
     st.markdown(
         """
         <style>
@@ -373,7 +394,7 @@ def render_chat_panel(ayahs: list[dict]):
             border-radius: 10px !important;
             background: var(--bg-input) !important;
             margin-top: 0.5rem !important;
-            margin-bottom: 0.75rem !important;
+            margin-bottom: 0.5rem !important;
         }
         [data-testid="stChatInput"] textarea {
             font-family: 'Inter', sans-serif !important;
@@ -384,49 +405,44 @@ def render_chat_panel(ayahs: list[dict]):
         """,
         unsafe_allow_html=True,
     )
-    query = st.chat_input(
-        placeholder="Ask about this verse, scholarly research, or your PDF...",
-        key="scholar_chat_input",
-    )
-    if query:
-        _process_query(query, ayahs)
-        st.rerun()
 
-    # ── PDF Upload (Collapsible) ──────────────────────────────
-    with st.expander("📎 Research PDF Analysis", expanded=False):
-        uploaded_file = st.file_uploader(
-            "Upload scholarly PDF",
-            type=["pdf"],
-            key="pdf_uploader",
-            label_visibility="visible",
-        )
-
-        if uploaded_file is None and st.session_state.get("uploaded_pdf_name"):
-            st.session_state.faiss_index = None
-            st.session_state.pdf_chunks = []
-            st.session_state.pdf_embeddings = None
-            st.session_state.uploaded_pdf_name = None
-
-        if uploaded_file and uploaded_file.name != st.session_state.get("uploaded_pdf_name"):
-            with st.spinner("📄 Processing PDF..."):
-                chunks = extract_and_chunk(uploaded_file)
-                if chunks:
-                    index, embeddings = build_index(chunks)
-                    if isinstance(index, str) and "⚠️ 429" in index:
-                        st.error("⚠️ **Scholar Agent is currently resting.** Please wait a moment and try again.")
-                    elif index is not None:
-                        st.session_state.faiss_index = index
-                        st.session_state.pdf_chunks = chunks
-                        st.session_state.pdf_embeddings = embeddings
-                        st.session_state.uploaded_pdf_name = uploaded_file.name
-                        st.success(f"✅ PDF loaded: {uploaded_file.name} ({len(chunks)} chunks indexed)")
-                    else:
-                        st.error("❌ Embedding failed. Please check your connection and try again.")
-                else:
-                    st.error("❌ Failed to extract text from PDF.")
-
-        if st.session_state.get("uploaded_pdf_name"):
+    if st.session_state.get("uploaded_pdf_name"):
+        col_pdf_name, col_pdf_clear = st.columns([0.78, 0.22], vertical_alignment="center")
+        with col_pdf_name:
             st.caption(f"📄 Active PDF: {st.session_state.uploaded_pdf_name}")
+        with col_pdf_clear:
+            if st.button("Clear", key="btn_clear_active_pdf", use_container_width=True):
+                st.session_state.faiss_index = None
+                st.session_state.pdf_chunks = []
+                st.session_state.pdf_embeddings = None
+                st.session_state.uploaded_pdf_name = None
+                st.rerun()
+
+    submission = st.chat_input(
+        placeholder="Ask about this verse, scholarly research, or attach a PDF...",
+        key="scholar_chat_input",
+        accept_file=True,
+        file_type=["pdf"],
+    )
+    if submission:
+        query_text = (
+            submission.strip()
+            if isinstance(submission, str)
+            else (getattr(submission, "text", "") or "").strip()
+        )
+        attached_files = [] if isinstance(submission, str) else (getattr(submission, "files", None) or [])
+
+        pdf_ok = True
+        if attached_files:
+            uploaded_file = attached_files[0]
+            if uploaded_file.name != st.session_state.get("uploaded_pdf_name"):
+                pdf_ok = _index_uploaded_pdf(uploaded_file)
+            if pdf_ok and not query_text:
+                query_text = f"Summarize {uploaded_file.name}"
+
+        if pdf_ok and query_text:
+            _process_query(query_text, ayahs)
+            st.rerun()
 
     st.html(
         f'<p style="text-align:center; font-size:0.72rem; color:{tokens["text_muted"]}; margin-top:0.25rem; font-family:Inter,sans-serif;">'
