@@ -1,221 +1,325 @@
 """
 Hidayah AI — Quran Display Component
-Renders the dual-pane view: Arabic text (RTL) on the left, English + Urdu translations on the right.
+Renders the Mushaf-first trilingual display: Arabic (RTL, right pane in desktop),
+English + Urdu Nastaliq translations (left pane), Surah/Bismillah banners,
+Sajdah markers, pagination, and decoupled per-ayah context selection.
 """
 
 import streamlit as st
-from utils.config import GOLD, MIDNIGHT_BLUE
+from utils.config import THEMES
+from utils.logger import get_logger
 from utils.sanitize import escape_html
 from ui.verse_context_panel import render_verse_context_panel
 
+log = get_logger("quran_display")
+
 AYAHS_PER_PAGE = 5
+
+_BISMILLAH_UTHMANI = "بِسْمِ ٱللَّهِ ٱلرَّحْمَٰنِ ٱلرَّحِيمِ"
+_BISMILLAH_INDOPAK = "بِسۡمِ اللهِ الرَّحۡمٰنِ الرَّحِيۡمِ"
+
+
+def _render_empty_state(tokens: dict):
+    st.html(
+        f"""
+        <div style="
+            display: flex; align-items: center; justify-content: center;
+            min-height: 320px; color: {tokens['text_secondary']}; font-size: 1.05rem;
+            font-family: Inter, sans-serif;
+        ">
+            <div style="text-align: center;">
+                <p style="font-size: 2rem; margin-bottom: 0.5rem;">📖</p>
+                <p>Select a Juz or Surah from the sidebar to begin reading</p>
+            </div>
+        </div>
+        """
+    )
 
 
 def render_quran_view(ayahs: list[dict], current_index: int = 0):
-    """
-    Render the dual-pane Quran display with pagination.
-    Shows AYAHS_PER_PAGE ayahs at a time starting from current_index.
-    """
+    """Render the Mushaf-first Quran display with pagination and per-ayah context sync."""
+    theme_key = st.session_state.get("theme", "midnight")
+    tokens = THEMES.get(theme_key, THEMES["midnight"])
 
     if not ayahs:
-        last = st.session_state.get("last_ayah", 0)
-        resume_html = ""
-        if last > 0:
-            # We use a Streamlit button for actual interaction, so we close the HTML div,
-            # render the button, and then open another if needed.
-            col1, col2, col3 = st.columns([1, 2, 1])
-            with col2:
-                st.html(
-                    """
-                    <div style="text-align: center; margin-top: 2rem;">
-                        <p style="font-size: 2rem; margin-bottom: 0.5rem;">📖</p>
-                        <p style="color: #94a3b8; font-size: 1.1rem; font-family: Inter, sans-serif;">Select a Juz from the sidebar to begin reading</p>
-                        <div style="margin: 1.5rem 0; font-size: 0.85rem; color: #cbd5e1;">— OR —</div>
-                    </div>
-                    """
-                )
-                if st.button("► Resume Your Reading", key="main_resume_btn", use_container_width=True):
-                    st.session_state.current_ayah_index = last
-                    st.session_state.is_playing = True
-                    st.rerun()
-            return
-
-        st.html(
-            """
-            <div style="
-                display: flex; align-items: center; justify-content: center;
-                height: 400px; color: #94a3b8; font-size: 1.1rem;
-                font-family: Inter, sans-serif;
-            ">
-                <div style="text-align: center;">
-                    <p style="font-size: 2rem; margin-bottom: 0.5rem;">📖</p>
-                    <p>Select a Juz from the sidebar to begin reading</p>
-                </div>
-            </div>
-            """
-        )
+        _render_empty_state(tokens)
         return
 
-    # Paginate (page-locked to avoid drifting windows)
     total = len(ayahs)
-    safe_index = min(current_index, total - 1)
+    safe_index = min(max(current_index, 0), total - 1)
     start = (safe_index // AYAHS_PER_PAGE) * AYAHS_PER_PAGE
     end = min(start + AYAHS_PER_PAGE, total)
     page_ayahs = ayahs[start:end]
     st.session_state.visible_ayah_window = page_ayahs
 
-    # Build the dual-pane HTML for each ayah
+    # Keep inspected_ayah_index clamped within the visible page
+    inspected_idx = st.session_state.get("inspected_ayah_index", safe_index)
+    if not (start <= inspected_idx < end):
+        inspected_idx = safe_index
+        st.session_state.inspected_ayah_index = inspected_idx
+
+    show_en = st.session_state.get("show_en", True)
+    show_ur = st.session_state.get("show_ur", True)
+    has_translations = show_en or show_ur
+    arabic_script = st.session_state.get("arabic_script", "uthmani")
+    arabic_font = "'Scheherazade New', 'Amiri', serif" if arabic_script == "indopak" else "'Amiri', serif"
+    bismillah_text = _BISMILLAH_INDOPAK if arabic_script == "indopak" else _BISMILLAH_UTHMANI
+
     rows_html = ""
+    prev_surah_num = ayahs[start - 1].get("surah_number") if start > 0 else None
+
     for i, ayah in enumerate(page_ayahs):
         actual_idx = start + i
         is_playing = st.session_state.get("is_playing", False) and actual_idx == st.session_state.get("current_ayah_index", 0)
+        is_inspected = actual_idx == inspected_idx
 
-        playing_border = f"border-left: 3px solid {GOLD}; padding-left: 1rem;" if is_playing else ""
-        playing_border_rtl = f"border-right: 3px solid {GOLD}; padding-right: 1rem;" if is_playing else ""
-
-        ayah_num = ayah.get("number_in_surah", "")
+        surah_num = ayah.get("surah_number", 0)
+        ayah_num = ayah.get("number_in_surah", 0)
         surah_name = ayah.get("surah_name", "")
+        surah_arabic = ayah.get("surah_arabic_name", "")
+        rev_type = ayah.get("revelation_type", "")
 
-        # Escape all API-sourced text for safe HTML rendering
-        arabic_text = escape_html(ayah.get('arabic', ''))
-        english_text = escape_html(ayah.get('english', ''))
-        urdu_text = escape_html(ayah.get('urdu', ''))
-
-        rows_html += f"""
-        <div class="verse-row" style="
-            display: grid;
-            grid-template-columns: 1fr 1fr;
-            border-bottom: 1px solid rgba(148,163,184,0.08);
-            position: relative;
-            transition: all 0.4s ease;
-        ">
-            <!-- Arabic Pane (Left) -->
-            <div class="arabic-pane" style="
-                padding: 2rem;
-                display: flex; align-items: center; justify-content: center;
-                border-right: 1px solid rgba(148,163,184,0.08);
-                background: rgba(255,255,255,0.01);
-                {playing_border_rtl}
+        # Surah transition banner & Bismillah header
+        if surah_num != prev_surah_num or ayah_num == 1:
+            rev_pill = f" · {escape_html(rev_type)}" if rev_type else ""
+            show_bismillah = ayah_num == 1 and surah_num not in (1, 9)
+            bismillah_html = (
+                f'<p lang="ar" dir="rtl" style="font-family:{arabic_font}; font-size:calc(1.65rem * var(--font-scale, 1)); '
+                f'color:{tokens["text_primary"]}; margin:0.55rem 0 0 0; line-height:2.1;">{bismillah_text}</p>'
+                if show_bismillah
+                else ""
+            )
+            rows_html += f"""
+            <div style="
+                padding: 0.9rem 1.4rem;
+                background: {tokens['bg_elevated']};
+                border-bottom: 1px solid {tokens['tier_quran_border']};
+                border-top: 1px solid {tokens['tier_quran_border']};
+                text-align: center;
             ">
-                <div style="text-align: center; width: 100%;">
-                    <p style="
-                        font-family: 'Amiri', serif; font-size: 1.85rem; line-height: 2.3;
-                        color: #f8fafc; direction: rtl; text-align: center;
-                        margin: 0; text-shadow: 0 4px 20px rgba(0,0,0,0.3);
-                    ">{arabic_text}</p>
-                    <div style="display:flex; align-items:center; justify-content:center; gap:0.5rem; margin-top:1rem;">
-                        <span style="
-                            display:inline-flex; align-items:center; justify-content:center;
-                            min-width: 1.8rem; height: 1.8rem;
-                            border: 1px solid var(--gold); color: var(--gold);
-                            font-size: 0.7rem; font-weight: 700;
-                            border-radius: var(--sharp-radius);
-                            background: rgba(212,175,55,0.05);
-                        ">{ayah_num}</span>
-                    </div>
+                <div style="display:flex; flex-wrap:wrap; align-items:center; justify-content:center; gap:0.65rem;">
+                    <span style="font-size:0.76rem; font-weight:700; color:{tokens['tier_quran_accent']}; text-transform:uppercase; letter-spacing:0.08em;">
+                        Surah {surah_num} · {escape_html(surah_name)}{rev_pill}
+                    </span>
+                    <span lang="ar" dir="rtl" style="font-family:{arabic_font}; font-size:1.15rem; color:{tokens['text_primary']};">
+                        {escape_html(surah_arabic)}
+                    </span>
                 </div>
+                {bismillah_html}
             </div>
+            """
+        prev_surah_num = surah_num
 
-            <!-- Translation Pane (Right) -->
-            <div class="translation-pane" style="
-                padding: 2rem;
-                display: flex; flex-direction: column; justify-content: center;
-                background: rgba(26,42,64,0.2);
-                {playing_border}
-            ">
-                <div style="margin-bottom: 1.5rem;">
+        arabic_text = escape_html(ayah.get("arabic", ""))
+        english_text = escape_html(ayah.get("english", ""))
+        urdu_text = escape_html(ayah.get("urdu", ""))
+
+        status_badges = []
+        if is_playing:
+            status_badges.append(
+                f'<span style="font-size:0.7rem;font-weight:700;color:{tokens["tier_quran_accent"]};'
+                f'background:{tokens["tier_quran_badge_bg"]};border:1px solid {tokens["tier_quran_border"]};'
+                f'padding:0.12rem 0.5rem;border-radius:999px;">▶ Playing</span>'
+            )
+        if is_inspected:
+            status_badges.append(
+                f'<span style="font-size:0.7rem;font-weight:700;color:{tokens["tier_hadith_accent"]};'
+                f'background:{tokens["tier_hadith_surface"]};border:1px solid {tokens["tier_hadith_border"]};'
+                f'padding:0.12rem 0.5rem;border-radius:999px;">Inspecting Context</span>'
+            )
+        if ayah.get("has_sajda"):
+            sajda_label = (
+                "۩ Sajdah Tilawah (Obligatory: Hanafi | Sunnah: Majority)"
+                if ayah.get("sajda_obligatory")
+                else "۩ Sajdah Tilawah"
+            )
+            status_badges.append(
+                f'<span style="font-size:0.7rem;font-weight:700;color:{tokens["warn_accent"]};'
+                f'background:{tokens["warn_surface"]};border:1px solid {tokens["warn_accent"]};'
+                f'padding:0.12rem 0.5rem;border-radius:999px;">{sajda_label}</span>'
+            )
+
+        active_outline = (
+            f"border-inline-end: 4px solid {tokens['tier_quran_accent']};"
+            if is_playing
+            else (f"border-inline-end: 4px solid {tokens['tier_hadith_accent']};" if is_inspected else "")
+        )
+
+        # Translation Pane (Left on desktop when enabled)
+        translation_pane_html = ""
+        if has_translations:
+            en_block = (
+                f"""
+                <div style="margin-bottom: {'1.25rem' if show_ur else '0'};">
                     <span style="
-                        color: var(--gold); font-size: 0.6rem; font-weight: 700;
-                        text-transform: uppercase; letter-spacing: 0.2em; opacity: 0.7;
-                    ">English</span>
-                    <p style="
-                        font-family: 'Playfair Display', serif; font-size: 1.05rem; line-height: 1.8;
-                        color: #cbd5e1; margin: 0.25rem 0 0 0;
+                        color: {tokens['tier_tafsir_accent']}; font-size: 0.7rem; font-weight: 700;
+                        text-transform: uppercase; letter-spacing: 0.12em;
+                    ">English (Muhammad Asad)</span>
+                    <p lang="en" style="
+                        font-family: 'Playfair Display', Georgia, serif;
+                        font-size: var(--scale-en, 1.05rem); line-height: 1.75;
+                        color: {tokens['text_secondary']}; margin: 0.3rem 0 0 0;
+                        max-width: 60ch; overflow-wrap: break-word;
                     ">{english_text}</p>
                 </div>
-
-                <div>
+                """
+                if show_en
+                else ""
+            )
+            ur_block = (
+                f"""
+                <div style="overflow: visible;">
                     <span style="
-                        color: var(--gold); font-size: 0.6rem; font-weight: 700;
-                        text-transform: uppercase; letter-spacing: 0.2em; opacity: 0.7;
-                    ">Urdu</span>
-                    <p style="
-                        font-family: 'Amiri', serif; font-size: 1.15rem; line-height: 2;
-                        color: #94a3b8; direction: rtl; text-align: right; margin: 0.25rem 0 0 0;
+                        color: {tokens['tier_tafsir_accent']}; font-size: 0.7rem; font-weight: 700;
+                        text-transform: uppercase; letter-spacing: 0.12em; display: block;
+                    ">Urdu (Fateh Muhammad Jalandhry)</span>
+                    <p lang="ur" dir="rtl" style="
+                        font-family: 'Noto Nastaliq Urdu', 'Amiri', serif;
+                        font-size: var(--scale-ur, 1.12rem); line-height: 2.6;
+                        color: {tokens['text_primary']}; text-align: start;
+                        margin: 0.35rem 0 0 0; padding-block: 0.2rem; overflow: visible;
                     ">{urdu_text}</p>
+                </div>
+                """
+                if show_ur
+                else ""
+            )
+            translation_pane_html = f"""
+            <div class="translation-pane" style="
+                padding: 1.5rem 1.75rem;
+                display: flex; flex-direction: column; justify-content: center;
+                background: {tokens['bg_card_alt']};
+                border-inline-end: 1px solid {tokens['border_subtle']};
+                overflow: visible;
+            ">
+                {en_block}
+                {ur_block}
+            </div>
+            """
+
+        arabic_pane_html = f"""
+        <div class="arabic-pane" style="
+            padding: 1.6rem 1.75rem;
+            display: flex; flex-direction: column; justify-content: center;
+            background: {tokens['tier_quran_surface']};
+            overflow: visible;
+            {active_outline}
+        ">
+            <p lang="ar" dir="rtl" style="
+                font-family: {arabic_font};
+                font-size: var(--scale-ar, 1.9rem); line-height: 2.25;
+                color: {tokens['text_primary']};
+                text-align: start;
+                margin: 0; overflow: visible;
+            ">{arabic_text}</p>
+            <div style="display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:0.5rem; margin-top:1rem;">
+                <span style="
+                    display:inline-flex; align-items:center; justify-content:center;
+                    padding: 0.18rem 0.65rem;
+                    border: 1px solid {tokens['tier_quran_border']}; color: {tokens['tier_quran_accent']};
+                    font-size: 0.75rem; font-weight: 700;
+                    border-radius: 999px;
+                    background: {tokens['tier_quran_badge_bg']};
+                ">{escape_html(surah_name)} {surah_num}:{ayah_num}</span>
+                <div style="display:flex; flex-wrap:wrap; gap:0.4rem;">
+                    {''.join(status_badges)}
                 </div>
             </div>
         </div>
         """
 
-    # Wrap in the glass panel container with arabesque background
+        grid_cols = "1fr 1fr" if has_translations else "1fr"
+        rows_html += f"""
+        <div class="verse-row" style="
+            display: grid;
+            grid-template-columns: {grid_cols};
+            border-bottom: 1px solid {tokens['border_subtle']};
+            overflow: visible;
+        ">
+            {translation_pane_html}
+            {arabic_pane_html}
+        </div>
+        """
+
     st.html(
         f"""
         <style>
-            @media (max-width: 992px) {{
+            @media (max-width: 768px) {{
                 .verse-row {{
                     grid-template-columns: 1fr !important;
                 }}
                 .arabic-pane {{
-                    border-right: none !important;
-                    border-bottom: 1px solid rgba(148,163,184,0.08) !important;
+                    order: -1;
+                    border-bottom: 1px solid {tokens['border_subtle']} !important;
+                }}
+                .translation-pane {{
+                    border-inline-end: none !important;
                 }}
             }}
         </style>
-        <div style="
-            border-radius: var(--sharp-radius);
-            background: rgba(26, 42, 64, 0.7);
-            backdrop-filter: blur(12px);
-            border: 1px solid rgba(148,163,184,0.1);
-            overflow: hidden;
-            box-shadow: 0 25px 50px rgba(0,0,0,0.25);
-            position: relative;
+        <div class="mushaf-card" style="
+            border-radius: 12px;
+            background: {tokens['bg_mushaf']};
+            border: 1px solid {tokens['tier_quran_border']};
+            overflow: visible;
             font-family: Inter, sans-serif;
+            margin-top: 0.5rem;
         ">
-            <!-- Arabesque overlay -->
-            <div style="
-                position: absolute; inset: 0; opacity: 0.03; pointer-events: none;
-                background-image: url('https://www.transparenttextures.com/patterns/arabesque.png');
-                background-repeat: repeat;
-            "></div>
-
             {rows_html}
         </div>
         """
     )
 
     # ── Pagination Controls ───────────────────────────────────
-    st.markdown("<div style='height: 0.75rem;'></div>", unsafe_allow_html=True)
-
-    col_prev, col_info, col_next = st.columns([1, 2, 1])
+    st.markdown("<div style='height: 0.65rem;'></div>", unsafe_allow_html=True)
+    col_prev, col_info, col_next = st.columns([1, 2, 1], vertical_alignment="center")
 
     with col_prev:
         if start > 0:
             if st.button("◀ Previous", key="prev_page", use_container_width=True):
                 new_idx = max(0, start - AYAHS_PER_PAGE)
                 st.session_state.current_ayah_index = new_idx
+                st.session_state.inspected_ayah_index = new_idx
                 st.session_state.last_ayah = new_idx
                 st.rerun()
 
     with col_info:
         page_num = (start // AYAHS_PER_PAGE) + 1
         total_pages = (total + AYAHS_PER_PAGE - 1) // AYAHS_PER_PAGE
-        st.markdown(
-            f'<p style="text-align:center; color:#94a3b8; font-size:0.8rem; margin-top:0.5rem;">'
-            f'Page {page_num} of {total_pages} &nbsp;·&nbsp; Ayahs {start+1}–{end} of {total}</p>',
-            unsafe_allow_html=True,
+        st.html(
+            f'<p style="text-align:center; color:{tokens["text_muted"]}; font-size:0.82rem; margin:0.35rem 0;">'
+            f'Page {page_num} of {total_pages} · Ayahs {start+1}–{end} of {total}</p>'
         )
 
     with col_next:
         if end < total:
             if st.button("Next ▶", key="next_page", use_container_width=True):
                 st.session_state.current_ayah_index = end
+                st.session_state.inspected_ayah_index = end
                 st.session_state.last_ayah = end
                 st.rerun()
 
-    # ── Tafseer + Hadith Context Panel ───────────────────────
-    active_idx = min(st.session_state.get("current_ayah_index", 0), len(ayahs) - 1)
+    # ── Per-Ayah Context Selector (Decoupled from Audio) ──────
+    st.html(
+        f'<p style="color:{tokens["text_muted"]}; font-size:0.74rem; font-weight:700; '
+        f'text-transform:uppercase; letter-spacing:0.08em; margin:0.6rem 0 0.35rem 0;">'
+        f'Inspect Tafseer &amp; Hadith For Verse:</p>'
+    )
+    selector_cols = st.columns(len(page_ayahs))
+    for i, ayah in enumerate(page_ayahs):
+        actual_idx = start + i
+        s_num = ayah.get("surah_number", 0)
+        a_num = ayah.get("number_in_surah", 0)
+        is_sel = actual_idx == inspected_idx
+        btn_label = f"● {s_num}:{a_num}" if is_sel else f"{s_num}:{a_num}"
+        with selector_cols[i]:
+            if st.button(btn_label, key=f"inspect_ayah_{actual_idx}", use_container_width=True):
+                st.session_state.inspected_ayah_index = actual_idx
+                st.rerun()
+
+    # ── Tafseer + Hadith + Web Commentary Panel ───────────────
     try:
-        render_verse_context_panel(ayahs[active_idx])
-    except Exception:
+        render_verse_context_panel(ayahs[inspected_idx])
+    except Exception as exc:
+        log.warning(f"Verse context rendering failed: {exc}")
         st.caption("⚠️ Verse context temporarily unavailable. Please try another ayah.")

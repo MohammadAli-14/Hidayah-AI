@@ -18,11 +18,11 @@ log = get_logger("qurancom_api")
 
 
 def _strip_html(text: str) -> str:
-    """Remove HTML tags from tafsir text returned by Quran.com."""
+    """Remove HTML tags from tafsir text while preserving word boundaries across block tags."""
     if not text:
         return ""
-    cleaned = re.sub(r"<[^>]+>", "", text)
-    # Collapse multiple whitespace
+    spaced = re.sub(r"</?(?:p|br|div|li|ul|ol|blockquote|h[1-6])[^>]*>", " ", text, flags=re.IGNORECASE)
+    cleaned = re.sub(r"<[^>]+>", "", spaced)
     cleaned = re.sub(r"\s+", " ", cleaned).strip()
     return cleaned
 
@@ -173,3 +173,33 @@ def fetch_multisource_tafseer_for_ayah(
 def is_available() -> bool:
     """Check if Quran.com API is reachable (no auth needed, free API)."""
     return True  # No API key required for Quran.com v4
+
+
+@st.cache_data(ttl=3600, show_spinner=False)
+def _fetch_qurancom_script_map_cached(scope: str, number: int, script: str) -> dict[str, str]:
+    normalized_script = "indopak" if script == "indopak" else "uthmani"
+    param_name = "chapter_number" if scope == "surah" else "juz_number"
+    url = f"{QURANCOM_API_BASE}/quran/verses/{normalized_script}?{param_name}={number}"
+    text_field = f"text_{normalized_script}"
+
+    resp = get_with_retry(url, timeout=15, label=f"qurancom:{normalized_script}:{scope}:{number}")
+    resp.raise_for_status()
+    payload = resp.json()
+    verses = payload.get("verses", [])
+    result = {
+        v["verse_key"]: v.get(text_field, "")
+        for v in verses
+        if v.get("verse_key") and v.get(text_field)
+    }
+    if not result:
+        raise ValueError(f"Empty verse map from Quran.com for {scope} {number}")
+    return result
+
+
+def fetch_qurancom_script_map(scope: str, number: int, script: str = "uthmani") -> dict[str, str]:
+    """Fetch Quranic script text from Quran.com v4 keyed by '{surah}:{ayah}' without caching errors."""
+    try:
+        return _fetch_qurancom_script_map_cached(scope, number, script)
+    except (requests.RequestException, ValueError) as e:
+        log.warning(f"Quran.com {script} script fetch failed for {scope} {number}: {e}")
+        return {}

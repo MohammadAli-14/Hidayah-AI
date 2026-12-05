@@ -1,13 +1,15 @@
 """
-Hidayah AI — Chat Panel Component
-Renders the Scholar Agent right panel: chat history, input area, PDF upload, and intent routing.
+Hidayah AI — Scholar Agent Chat Panel Component
+Renders the Scholar AI right panel on a cool-slate epistemic tier (distinct from Quranic gold),
+with st.markdown prose rendering, inline fiqh/ikhtilaf notices, 3-tier grouped sources,
+and bottom-anchored chat input.
 """
 
 import streamlit as st
 from datetime import datetime
-from html import escape
-from utils.config import GOLD, GEMINI_API_KEY, get_logo_base64
-from utils.evidence import format_confidence
+from urllib.parse import urlparse
+from utils.config import GEMINI_API_KEY, THEMES, get_logo_svg
+from utils.evidence import detect_fiqh_or_ruling_query, format_confidence
 from utils.sanitize import escape_html
 from agents.router import classify_intent
 from agents.scholar import get_scholar_response
@@ -15,263 +17,248 @@ from rag.pdf_loader import extract_and_chunk
 from rag.vector_store import build_index
 from rag.query import query_pdf
 
+_TIER_META = [
+    ("primary_scripture_tafsir", "📖 Primary Text & Classical Tafsir"),
+    ("hadith_corpus", "📜 Hadith Corpus"),
+    ("web_commentary", "🌐 Scholarly Web Commentary (Unverified)"),
+    ("uploaded_pdf", "📄 Uploaded PDF Excerpts (User Document)"),
+]
 
-def _split_answer_and_sources(content: str):
+
+def _parse_legacy_sources(content: str) -> tuple[str, list[dict]]:
+    """Fallback parser for legacy chat history strings containing '\\n\\nSources:\\n'."""
     marker = "\n\nSources:\n"
     if marker not in content:
         return content, []
 
     answer, raw_sources = content.split(marker, 1)
-    sources = []
+    sources: list[dict] = []
     for line in raw_sources.splitlines():
         source_line = line.strip()
         if not source_line.startswith("- "):
             continue
         body = source_line[2:].strip()
         parsed = {
-            "type": "source",
             "id": "",
-            "source": body,
-            "ref": "",
-            "ayah": "",
-            "lang": "",
-            "rank": "",
-            "canonical": "unverified",
+            "tier": "web_commentary",
+            "source_name": body,
+            "reference": "",
+            "ayah_ref": "",
+            "language": "",
+            "grade": "",
+            "source_type": "source",
+            "canonical_status": "unverified",
             "url": "",
-            "label": body,
         }
-
         if "|" in body and ":" in body:
             for segment in [part.strip() for part in body.split("|")]:
                 if ":" not in segment:
                     continue
-                key, value = segment.split(":", 1)
-                key = key.strip().lower()
-                value = value.strip()
-                if key in parsed:
-                    parsed[key] = value
-
-            source_bits = [parsed.get("source", "")]
-            if parsed.get("ref"):
-                source_bits.append(f"ref {parsed['ref']}")
-            if parsed.get("ayah"):
-                source_bits.append(f"ayah {parsed['ayah']}")
-            parsed["label"] = " • ".join(bit for bit in source_bits if bit)
-        else:
-            parts = [part.strip() for part in body.split(" — ")]
-            if parts and parts[-1].startswith("http"):
-                parsed["url"] = parts[-1]
-                parsed["label"] = " — ".join(parts[:-1]).strip()
-
+                k, v = segment.split(":", 1)
+                k = k.strip().lower()
+                v = v.strip()
+                if k == "source":
+                    parsed["source_name"] = v
+                elif k == "ref":
+                    parsed["reference"] = v
+                elif k == "ayah":
+                    parsed["ayah_ref"] = v
+                elif k == "lang":
+                    parsed["language"] = v
+                elif k == "canonical":
+                    parsed["canonical_status"] = v
+                elif k == "url":
+                    parsed["url"] = v
+                elif k == "type":
+                    parsed["source_type"] = v
+                    if v == "tafsir":
+                        parsed["tier"] = "primary_scripture_tafsir"
+                    elif v == "hadith":
+                        parsed["tier"] = "hadith_corpus"
         sources.append(parsed)
 
     return answer, sources
 
 
-def _render_chat_header():
-    """Render the Scholar Agent header with an integrated close button."""
-    
-    # Header Layout: Content + Close Button
-    col_head, col_close = st.columns([0.85, 0.15])
-    
+def _safe_markdown_url(url: str) -> str:
+    """Validate http/https URL and escape parentheses before Markdown link interpolation."""
+    if not url:
+        return ""
+    parsed = urlparse(url.strip())
+    if parsed.scheme not in {"http", "https"} or not parsed.netloc:
+        return ""
+    return url.strip().replace("(", "%28").replace(")", "%29").replace(" ", "%20")
+
+
+def _render_chat_header(tokens: dict):
+    """Render the Scholar AI panel header with inline close button."""
+    theme_key = st.session_state.get("theme", "midnight")
+    col_head, col_close = st.columns([0.82, 0.18], vertical_alignment="center")
+
     with col_head:
+        status_text = "Online" if GEMINI_API_KEY else "API Key Required"
+        status_color = tokens["tier_hadith_accent"] if GEMINI_API_KEY else tokens["warn_accent"]
         st.html(
             f"""
-            <div style="display: flex; align-items: center; gap: 0.75rem; font-family: Inter, sans-serif; padding: 0.2rem 0;">
-                <div style="
-                    width: 2rem; height: 2rem; border-radius: 50%;
-                    background-image: url('{get_logo_base64()}');
-                    background-size: cover;
-                    background-position: center;
-                    border: 1.5px solid var(--gold);
-                ">
+            <div style="
+                display: flex; align-items: center; gap: 0.7rem;
+                padding: 0.45rem 0.75rem;
+                background: {tokens['tier_ai_surface']};
+                border: 1px solid {tokens['tier_ai_border']};
+                border-radius: 8px;
+                font-family: Inter, sans-serif;
+            ">
+                <div style="flex-shrink: 0; display:flex; align-items:center;">
+                    {get_logo_svg(theme_key=theme_key, size=30, compact=True)}
                 </div>
                 <div>
-                    <p style="font-size: 0.8rem; font-weight: 700; color: white; margin: 0; letter-spacing: 0.5px;">Scholar AI</p>
-                    <span style="font-size: 0.55rem; color: #10b981; display: flex; align-items: center; gap: 0.25rem; font-weight: 600; text-transform: uppercase;">
-                        <span style="width: 5px; height: 5px; border-radius: 50%; background: #10b981; display: inline-block;"></span>
-                        {"Online" if GEMINI_API_KEY else "Config Required"}
+                    <p style="font-size: 0.85rem; font-weight: 700; color: {tokens['text_primary']}; margin: 0;">
+                        Scholar AI (Research Assistant)
+                    </p>
+                    <span style="font-size: 0.7rem; color: {status_color}; font-weight: 600;">
+                        ● {status_text}
                     </span>
                 </div>
             </div>
             """
         )
-    
+
     with col_close:
-        # This button is intended for mobile but functional everywhere.
-        # We'll hide it on large screens via CSS in app.py or chat_panel.
-        if st.button("✕", key="btn_close_scholar_panel", help="Close Scholar Panel"):
+        if st.button("✕", key="btn_close_scholar_panel", help="Close Scholar AI Panel", use_container_width=True):
             st.session_state.show_scholar_agent = False
             st.rerun()
 
-    # Style the column container to look like a header
-    st.html(
-        """
-        <style>
-        [data-testid="stHorizontalBlock"]:has(button[key="btn_close_scholar_panel"]) {
-            background: var(--glass-bg) !important;
-            backdrop-filter: blur(12px) !important;
-            border-bottom: 1px solid var(--glass-border) !important;
-            padding: 0.5rem 1rem !important;
-            margin-bottom: 1rem !important;
-        }
-        /* Mobile Close Button Styling */
-        .st-key-btn_close_scholar_panel button {
-            background: transparent !important;
-            border: none !important;
-            color: var(--gold) !important;
-            font-size: 1.2rem !important;
-            padding: 0 !important;
-            width: 100% !important;
-        }
-        /* Hide on Desktop */
-        @media (min-width: 993px) {
-            .st-key-btn_close_scholar_panel {
-                display: none !important;
-            }
-        }
-        </style>
-        """
-    )
+
+def _render_tiered_sources(sources: list[dict], tokens: dict):
+    """Render structured sources grouped by epistemic tier."""
+    if not sources:
+        return
+
+    grouped: dict[str, list[dict]] = {tier_key: [] for tier_key, _ in _TIER_META}
+    for src in sources:
+        tier = src.get("tier", "web_commentary")
+        if tier not in grouped:
+            tier = "web_commentary"
+        grouped[tier].append(src)
+
+    with st.expander(f"📚 Sources & Evidence ({len(sources)})", expanded=True):
+        for tier_key, tier_title in _TIER_META:
+            items = grouped.get(tier_key, [])
+            if not items:
+                continue
+            st.markdown(f"**{tier_title}**")
+            for src in items:
+                name = src.get("source_name", "Source")
+                ref = src.get("reference", "")
+                ayah_ref = src.get("ayah_ref", "")
+                lang = src.get("language", "")
+                grade = src.get("grade", "")
+                status = src.get("canonical_status", "unverified")
+                conf = format_confidence(status, src.get("source_type", ""), hadith_grade=grade)
+
+                label_parts = [name]
+                if ref:
+                    label_parts.append(f"Ref: {ref}")
+                if ayah_ref:
+                    label_parts.append(f"Ayah {ayah_ref}")
+                label_text = " · ".join(label_parts)
+                meta_text = f"{lang + ' · ' if lang else ''}Confidence: {conf}"
+
+                url = _safe_markdown_url(src.get("url", ""))
+                if url:
+                    st.markdown(f"- [{label_text}]({url}) · *{meta_text}*")
+                else:
+                    st.markdown(f"- {label_text} · *{meta_text}*")
 
 
-def _render_error_message(content: str, timestamp: str):
-    """Render a premium error message bubble."""
-    # Strip the prefix for display
-    display_content = content.replace("⚠️", "").strip()
-    
-    st.html(
-        f"""
-        <div class="animate-reveal" style="margin-bottom: 1.25rem; font-family: Inter, sans-serif; display: flex; flex-direction: column; align-items: center;">
-            <div style="
-                background: rgba(212, 175, 55, 0.08);
-                backdrop-filter: blur(8px);
-                border: 1px solid rgba(212, 175, 55, 0.3);
-                padding: 1rem 1.25rem;
-                border-radius: var(--sharp-radius);
-                max-width: 95%;
-                display: flex;
-                gap: 1rem;
-                align-items: flex-start;
-                box-shadow: 0 8px 32px rgba(0,0,0,0.2);
-            ">
-                <div style="color: var(--gold); margin-top: 0.2rem;">
-                    <span class="material-icons-round" style="font-size: 1.2rem;">warning_amber</span>
-                </div>
-                <div>
-                    <p style="margin: 0; font-size: 0.85rem; line-height: 1.6; color: #fef3c7; font-weight: 500;">
-                        {display_content}
-                    </p>
-                    <p style="margin: 0.4rem 0 0 0; font-size: 0.6rem; color: rgba(254, 243, 199, 0.5); text-transform: uppercase; letter-spacing: 0.5px;">
-                        System Update • {timestamp}
-                    </p>
-                </div>
-            </div>
-        </div>
-        """
-    )
+def _render_message(msg: dict, tokens: dict):
+    """Render a single chat message safely using st.markdown for assistant prose."""
+    role = msg.get("role", "assistant")
+    content = msg.get("content", "")
+    timestamp = msg.get("timestamp", "")
+    intent_badge = msg.get("intent_badge", "")
+    sources = msg.get("sources")
+    is_fiqh = bool(msg.get("is_fiqh_or_ruling"))
 
-
-def _render_message(role: str, content: str, timestamp: str, intent_badge: str = ""):
-    """Render a single chat message bubble."""
-
-    # Route to error renderer if content starts with the error prefix
     if content.startswith("⚠️"):
-        _render_error_message(content, timestamp)
+        display_content = content.replace("⚠️", "").strip()
+        st.html(
+            f"""
+            <div style="
+                background: {tokens['warn_surface']};
+                border: 1px solid {tokens['warn_accent']};
+                padding: 0.75rem 0.95rem;
+                border-radius: 8px;
+                margin-bottom: 0.75rem;
+                font-family: Inter, sans-serif;
+            ">
+                <p style="margin:0; font-size:0.85rem; color:{tokens['text_primary']}; line-height:1.55;">
+                    ⚠️ {escape_html(display_content)}
+                </p>
+                <p style="margin:0.35rem 0 0 0; font-size:0.7rem; color:{tokens['text_muted']};">
+                    System Notice · {escape_html(timestamp)}
+                </p>
+            </div>
+            """
+        )
         return
 
     if role == "assistant":
-        answer_body, sources = _split_answer_and_sources(content)
+        if sources is None:
+            answer_body, parsed_sources = _parse_legacy_sources(content)
+        else:
+            answer_body, parsed_sources = content, sources
+
         is_pdf = "PDF" in (intent_badge or "")
-        # Different border color for PDF-sourced answers to visually distinguish from Islamic scholarship
-        border_style = "border: 1px solid rgba(59, 130, 246, 0.3);" if is_pdf else "border: 1px solid var(--glass-border);"
-        pdf_notice = '<p style="font-size:0.6rem;color:#60a5fa;margin:0 0 0.5rem 0;font-weight:600;">📄 Based on uploaded PDF — not verified Islamic scholarship</p>' if is_pdf else ""
+        badge_html = (
+            f'<span style="font-size:0.68rem; color:{tokens["tier_ai_accent"]}; '
+            f'border:1px solid {tokens["tier_ai_border"]}; padding:0.1rem 0.45rem; '
+            f'border-radius:999px; font-weight:700;">{escape_html(intent_badge)}</span>'
+            if intent_badge
+            else ""
+        )
+
         st.html(
             f"""
-            <div class="animate-reveal" style="margin-bottom: 1.25rem; font-family: Inter, sans-serif;">
-                <div style="display: flex; align-items: center; gap: 0.5rem; margin-bottom: 0.4rem; margin-left: 0.25rem;">
-                    <span style="font-size: 0.65rem; font-weight: 800; color: var(--gold); text-transform: uppercase; letter-spacing: 1px;">Hidayah AI</span>
-                    <span style="font-size: 0.6rem; color: #64748b;">{timestamp}</span>
-                    {f'<span style="font-size:0.55rem; color:#10b981; border:1px solid rgba(16,185,129,0.3); padding:0.1rem 0.5rem; border-radius: var(--sharp-radius); background:rgba(16,185,129,0.05); font-weight:700;">{intent_badge}</span>' if intent_badge else ''}
-                </div>
-                <div style="
-                    background: rgba(30, 41, 59, 0.4);
-                    {border_style}
-                    padding: 0.85rem 1.1rem;
-                    border-radius: var(--sharp-radius);
-                    font-size: 0.85rem; line-height: 1.7; color: #cbd5e1;
-                    max-width: 95%;
-                    box-shadow: 0 4px 15px rgba(0,0,0,0.1);
-                ">
-                    {pdf_notice}{answer_body}
-                </div>
+            <div style="
+                display:flex; flex-wrap:wrap; align-items:center; gap:0.45rem;
+                margin-top:0.35rem; margin-bottom:0.25rem; font-family:Inter, sans-serif;
+            ">
+                <span style="font-size:0.72rem; font-weight:700; color:{tokens['tier_ai_accent']}; text-transform:uppercase; letter-spacing:0.06em;">
+                    🤖 AI Research Draft
+                </span>
+                <span style="font-size:0.7rem; color:{tokens['text_muted']};">{escape_html(timestamp)}</span>
+                {badge_html}
             </div>
             """
         )
 
-        if sources:
-            sources_html = []
-            for source in sources:
-                label = escape(source["label"])
-                # Use shared confidence formatter instead of raw canonical status
-                source_type = (source.get("type") or "source").lower()
-                confidence = format_confidence(
-                    status=source.get("canonical", "unverified"),
-                    source_type=source_type,
+        with st.container(border=True):
+            if is_pdf:
+                st.info("📄 Based on user-uploaded PDF · not verified Islamic scholarship.")
+            st.markdown(answer_body)
+            if is_fiqh:
+                st.warning(
+                    "⚖️ **Scholarly Caution (Ikhtilaf):** Fiqh positions vary across recognized madhhabs and scholars. "
+                    "Treat this as research orientation only and verify with a qualified scholar."
                 )
-                confidence_escaped = escape(confidence)
-                meta = []
-                if source.get("type"):
-                    meta.append(source["type"].upper())
-                if source.get("lang"):
-                    meta.append(source["lang"])
-                if source.get("rank"):
-                    meta.append(f"Rank {source['rank']}")
-                meta_text = " • ".join(meta)
 
-                if source["url"]:
-                    sources_html.append(
-                        f'<li style="margin-bottom:0.55rem;">'
-                        f'<a href="{escape(source["url"])}" target="_blank" rel="noopener noreferrer" style="color:#93c5fd;text-decoration:none;">{label}</a>'
-                        f'<div style="font-size:0.62rem;color:#94a3b8;margin-top:0.15rem;">{escape(meta_text)} • Confidence: {confidence_escaped}</div>'
-                        f'</li>'
-                    )
-                else:
-                    sources_html.append(
-                        f'<li style="margin-bottom:0.55rem;color:#94a3b8;">{label}'
-                        f'<div style="font-size:0.62rem;color:#94a3b8;margin-top:0.15rem;">{escape(meta_text)} • Confidence: {confidence_escaped}</div>'
-                        f'</li>'
-                    )
-
-            st.html(
-                f"""
-                <div style="margin: -0.7rem 0 1rem 0.4rem; max-width: 95%; font-family: Inter, sans-serif;">
-                    <p style="font-size: 0.63rem; color: #fbbf24; letter-spacing: 0.8px; text-transform: uppercase; margin: 0 0 0.35rem 0; font-weight: 700;">
-                        Sources
-                    </p>
-                    <div style="border: 1px solid rgba(148, 163, 184, 0.2); border-radius: var(--sharp-radius); padding: 0.55rem 0.75rem; background: rgba(15,23,42,0.35);">
-                        <ul style="margin:0; padding-left:1rem; font-size:0.74rem; line-height:1.4;">
-                            {''.join(sources_html)}
-                        </ul>
-                    </div>
-                </div>
-                """
-            )
+        _render_tiered_sources(parsed_sources, tokens)
     else:
         st.html(
             f"""
-            <div class="animate-reveal" style="margin-bottom: 1.25rem; display: flex; flex-direction: column; align-items: flex-end; font-family: Inter, sans-serif;">
-                <div style="display: flex; align-items: center; gap: 0.5rem; margin-bottom: 0.4rem; margin-right: 0.25rem;">
-                    <span style="font-size: 0.65rem; color: #94a3b8; font-weight: 600;">YOU</span>
-                    <span style="font-size: 0.6rem; color: #64748b;">{timestamp}</span>
+            <div style="margin: 0.5rem 0 0.75rem 0; display: flex; flex-direction: column; align-items: flex-end; font-family: Inter, sans-serif;">
+                <div style="display: flex; align-items: center; gap: 0.45rem; margin-bottom: 0.25rem;">
+                    <span style="font-size: 0.7rem; color: {tokens['text_muted']}; font-weight: 600;">YOU</span>
+                    <span style="font-size: 0.68rem; color: {tokens['text_muted']};">{escape_html(timestamp)}</span>
                 </div>
                 <div style="
-                    background: rgba(212, 175, 55, 0.08);
-                    border: 1px solid rgba(212, 175, 55, 0.2);
-                    padding: 0.85rem 1.1rem;
-                    border-radius: var(--sharp-radius);
-                    font-size: 0.85rem; line-height: 1.7; color: #e2e8f0;
-                    max-width: 90%;
+                    background: {tokens['tier_ai_user_bg']};
+                    border: 1px solid {tokens['tier_ai_border']};
+                    padding: 0.75rem 0.95rem;
+                    border-radius: 10px;
+                    font-size: 0.88rem; line-height: 1.6; color: {tokens['text_primary']};
+                    max-width: 92%;
                 ">
                     {escape_html(content)}
                 </div>
@@ -281,23 +268,21 @@ def _render_message(role: str, content: str, timestamp: str, intent_badge: str =
 
 
 def _process_query(query: str, ayahs: list[dict]):
-    """Process a user query: classify intent → route → generate response."""
-
+    """Process a user query: classify intent -> route -> store structured response."""
     timestamp = datetime.now().strftime("%I:%M %p")
 
-    # Add user message to history
     st.session_state.chat_history.append({
         "role": "user",
         "content": query,
         "timestamp": timestamp,
         "intent_badge": "",
+        "sources": [],
+        "is_fiqh_or_ruling": False,
     })
 
-    # Classify intent
     active_pdf_name = st.session_state.get("uploaded_pdf_name")
     intent = classify_intent(query, active_pdf_name=active_pdf_name)
 
-    # Map intent to human-readable badge
     badge_map = {
         "VERSE_LOOKUP": "📖 Verse Lookup",
         "SCHOLARLY_RESEARCH": "🔍 Web Research",
@@ -305,97 +290,109 @@ def _process_query(query: str, ayahs: list[dict]):
     }
     badge = badge_map.get(intent, "")
 
-    # Generate response based on intent
     if intent == "PDF_ANALYSIS":
-        # Use RAG pipeline
         index = st.session_state.get("faiss_index")
         chunks = st.session_state.get("pdf_chunks", [])
         if index is not None and chunks:
-            response = query_pdf(query, index, chunks)
+            result = query_pdf(query, index, chunks, pdf_name=active_pdf_name or "Uploaded PDF")
         else:
-            response = "⚠️ No PDF uploaded yet. Please upload a PDF using the 📎 button below."
+            result = {
+                "answer": "⚠️ No PDF uploaded yet. Please upload a PDF using the **Research PDF Analysis** panel below.",
+                "sources": [],
+                "is_fiqh_or_ruling": False,
+            }
     else:
         visible_window = st.session_state.get("visible_ayah_window", ayahs[:10] if ayahs else [])
         tafsir_language = st.session_state.get("tafsir_language", "en")
-
         if tafsir_language not in {"ar", "en", "ur"}:
             audio_mode = st.session_state.get("audio_mode", "")
             tafsir_language = "ur" if "Urdu" in audio_mode else "en"
 
-        # Use scholar agent (handles both VERSE_LOOKUP and SCHOLARLY_RESEARCH)
-        response = get_scholar_response(
+        result = get_scholar_response(
             query=query,
             intent=intent,
             ayahs_context=ayahs[:10] if ayahs else None,
             ayah_window=visible_window,
             tafseer_language=tafsir_language,
+            chat_history=st.session_state.get("chat_history", [])[:-1],
         )
 
-    # Add assistant response to history
+    if isinstance(result, str):
+        answer_text = result
+        sources = []
+        is_fiqh = detect_fiqh_or_ruling_query(query, answer_text)
+    else:
+        answer_text = result.get("answer", "")
+        sources = result.get("sources", [])
+        is_fiqh = bool(result.get("is_fiqh_or_ruling"))
+
     st.session_state.chat_history.append({
         "role": "assistant",
-        "content": response,
+        "content": answer_text,
         "timestamp": datetime.now().strftime("%I:%M %p"),
         "intent_badge": badge,
+        "sources": sources,
+        "is_fiqh_or_ruling": is_fiqh,
     })
 
 
 def render_chat_panel(ayahs: list[dict]):
-    """Render the full Scholar Agent chat panel."""
+    """Render the Scholar AI panel with bottom-anchored input."""
+    tokens = THEMES.get(st.session_state.get("theme", "midnight"), THEMES["midnight"])
+    _render_chat_header(tokens)
 
-    _render_chat_header()
+    # ── Chat History (Above Bottom Input) ─────────────────────
+    chat_container = st.container(height=420)
+    with chat_container:
+        if not st.session_state.chat_history:
+            _render_message(
+                {
+                    "role": "assistant",
+                    "content": (
+                        "Assalamu Alaykum. I am your AI research assistant. Ask about the visible verses, "
+                        "cross-reference Tafsir and Hadith, or upload a scholarly PDF below. "
+                        "Primary texts and AI synthesis are kept visibly separate for verification."
+                    ),
+                    "timestamp": datetime.now().strftime("%I:%M %p"),
+                    "intent_badge": "",
+                    "sources": [],
+                    "is_fiqh_or_ruling": False,
+                },
+                tokens,
+            )
+        else:
+            for msg in st.session_state.chat_history:
+                _render_message(msg, tokens)
 
-    # ── Chat Input (placed FIRST so it's always visible) ──────
+    # ── Bottom-Anchored Chat Input ────────────────────────────
     st.markdown(
         """
         <style>
         [data-testid="stChatInput"] {
-            border: 1px solid var(--gold) !important;
-            border-radius: var(--sharp-radius) !important;
-            background: rgba(15, 23, 42, 0.9) !important;
-            backdrop-filter: blur(10px) !important;
-            box-shadow: 0 10px 30px rgba(0,0,0,0.5) !important;
-            margin-bottom: 1.5rem !important;
+            border: 1px solid var(--tier-ai-border) !important;
+            border-radius: 10px !important;
+            background: var(--bg-input) !important;
+            margin-top: 0.5rem !important;
+            margin-bottom: 0.75rem !important;
         }
         [data-testid="stChatInput"] textarea {
             font-family: 'Inter', sans-serif !important;
             font-size: 0.9rem !important;
+            color: var(--text-primary) !important;
         }
         </style>
         """,
-        unsafe_allow_html=True
+        unsafe_allow_html=True,
     )
     query = st.chat_input(
-        placeholder="Ask about this verse, research, or query your PDF...",
+        placeholder="Ask about this verse, scholarly research, or your PDF...",
         key="scholar_chat_input",
     )
-
     if query:
         _process_query(query, ayahs)
         st.rerun()
 
-    # ── Chat History ──────────────────────────────────────────
-    chat_container = st.container(height=420)
-
-    with chat_container:
-        if not st.session_state.chat_history:
-            # Welcome message
-            _render_message(
-                "assistant",
-                "Assalamu Alaykum! I'm your AI Scholar companion. Ask me about any verse, "
-                "request scholarly research, or upload a PDF for analysis. How can I help you today?",
-                datetime.now().strftime("%I:%M %p"),
-            )
-        else:
-            for msg in st.session_state.chat_history:
-                _render_message(
-                    msg["role"],
-                    msg["content"],
-                    msg["timestamp"],
-                    msg.get("intent_badge", ""),
-                )
-
-    # ── PDF Upload (collapsible) ──────────────────────────────
+    # ── PDF Upload (Collapsible) ──────────────────────────────
     with st.expander("📎 Research PDF Analysis", expanded=False):
         uploaded_file = st.file_uploader(
             "Upload scholarly PDF",
@@ -404,13 +401,19 @@ def render_chat_panel(ayahs: list[dict]):
             label_visibility="visible",
         )
 
+        if uploaded_file is None and st.session_state.get("uploaded_pdf_name"):
+            st.session_state.faiss_index = None
+            st.session_state.pdf_chunks = []
+            st.session_state.pdf_embeddings = None
+            st.session_state.uploaded_pdf_name = None
+
         if uploaded_file and uploaded_file.name != st.session_state.get("uploaded_pdf_name"):
             with st.spinner("📄 Processing PDF..."):
                 chunks = extract_and_chunk(uploaded_file)
                 if chunks:
                     index, embeddings = build_index(chunks)
                     if isinstance(index, str) and "⚠️ 429" in index:
-                        st.error("⚠️ **Scholar Agent is currently resting.** Hidayah AI is receiving a high volume of requests. Please wait a moment and try again.")
+                        st.error("⚠️ **Scholar Agent is currently resting.** Please wait a moment and try again.")
                     elif index is not None:
                         st.session_state.faiss_index = index
                         st.session_state.pdf_chunks = chunks
@@ -423,13 +426,9 @@ def render_chat_panel(ayahs: list[dict]):
                     st.error("❌ Failed to extract text from PDF.")
 
         if st.session_state.get("uploaded_pdf_name"):
-            st.markdown(
-                f'<p style="font-size:0.7rem;color:#10b981;margin:0;">📄 Active: {st.session_state.uploaded_pdf_name}</p>',
-                unsafe_allow_html=True,
-            )
+            st.caption(f"📄 Active PDF: {st.session_state.uploaded_pdf_name}")
 
-    # ── Disclaimer ────────────────────────────────────────────
     st.html(
-        '<p style="text-align:center; font-size:0.6rem; color:#64748b; margin-top:0.25rem; font-family:Inter,sans-serif;">'
-        'AI can make mistakes. Verify with qualified scholars.</p>'
+        f'<p style="text-align:center; font-size:0.72rem; color:{tokens["text_muted"]}; margin-top:0.25rem; font-family:Inter,sans-serif;">'
+        'AI output is a research draft and can make mistakes. Verify rulings with qualified scholars.</p>'
     )
