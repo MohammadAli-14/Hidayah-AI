@@ -79,6 +79,10 @@ Requires Python 3.10 or newer.
    pytest -v
    ```
 
+## Data Sources & Disclaimer
+
+Quranic text, translations, and audio are sourced from **AlQuran.cloud** and **Quran.com v4**, with Hadith retrieval from **Sunnah.com** and web research via **Tavily**. Hidayah AI is a study and research aid only; consult qualified scholars for fiqh rulings and religious guidance.
+
 ## Version Status
 
 This repository contains Hidayah AI v1.0 (the Streamlit and FAISS prototype). A v2.0 implementation using LanceDB hybrid retrieval, deterministic pre-gates, a QLoRA-tuned HidayahLM-3B model, FastAPI, and Next.js is currently in a private repository while the accompanying manuscript is prepared. Advisors or reviewers can contact `mohammedali5072008@gmail.com` for access.
