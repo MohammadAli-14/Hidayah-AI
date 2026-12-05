@@ -6,6 +6,7 @@ Provides verified hadith text with narrator chains and scholarly grades.
 API docs: https://sunnah.api-docs.io/
 """
 
+import re
 import requests
 import streamlit as st
 from utils.config import (
@@ -92,14 +93,18 @@ def search_hadith_by_keyword(
         else ["bukhari", "muslim", "abudawud", "tirmidhi", "nasai", "ibnmajah"]
     )
 
-    for coll_name in collections_to_search:
-        if len(results) >= max_results:
-            break
+    keywords = [
+        tok for tok in re.findall(r"[a-zA-Z]{4,}", (keyword or "").lower())
+        if tok not in {"verse", "surah", "quran", "allah", "those", "which", "their", "about", "there", "these", "before", "after", "upon"}
+    ]
 
+    scored_results: list[tuple[int, dict]] = []
+
+    for coll_name in collections_to_search:
         url = f"{SUNNAH_API_BASE}/hadiths"
         params = {
             "collection": coll_name,
-            "limit": min(max_results - len(results), 5),
+            "limit": 50 if keywords else min(max_results, 5),
             "page": 1,
         }
 
@@ -123,6 +128,14 @@ def search_hadith_by_keyword(
                 if not text:
                     continue
 
+                if keywords:
+                    text_lower = text.lower()
+                    score = sum(1 for tok in keywords if tok in text_lower)
+                    if score == 0:
+                        continue
+                else:
+                    score = 1
+
                 grades = item.get("grades", [])
                 grade = _grade_label(grades)
                 hadith_number = item.get("hadithNumber", "")
@@ -130,7 +143,8 @@ def search_hadith_by_keyword(
                 collection_display = HADITH_COLLECTIONS.get(coll_name, coll_name)
                 canonical_url = f"https://sunnah.com/{coll_name}/{book_number}/{hadith_number}" if book_number else f"https://sunnah.com/{coll_name}"
 
-                results.append(
+                scored_results.append((
+                    score,
                     normalize_hadith(
                         source_name=f"Sunnah.com — {collection_display}",
                         title=f"{collection_display} {hadith_number}",
@@ -152,18 +166,17 @@ def search_hadith_by_keyword(
                             "source_type": "hadith_collection",
                             "provider": "sunnah.com",
                         },
-                    )
-                )
-
-                if len(results) >= max_results:
-                    break
+                    ),
+                ))
 
         except requests.RequestException as e:
             log.warning(f"sunnah.com API error for {coll_name}: {e}")
             continue
 
-    log.info(f"sunnah.com returned {len(results)} hadith results")
-    return results[:max_results]
+    scored_results.sort(key=lambda pair: pair[0], reverse=True)
+    results = [item for _, item in scored_results[:max_results]]
+    log.info(f"sunnah.com returned {len(results)} matched hadith results")
+    return results
 
 
 @st.cache_data(ttl=3600, show_spinner=False)

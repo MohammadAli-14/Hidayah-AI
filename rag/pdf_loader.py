@@ -41,9 +41,10 @@ def chunk_text(text: str, chunk_size: int = 500, overlap: int = 50) -> list[str]
     Returns:
         List of text chunks
     """
-    if not text or text.startswith("[PDF extraction error"):
+    if not text or text.startswith("[PDF extraction error") or chunk_size <= 0:
         return []
 
+    safe_overlap = min(max(overlap, 0), chunk_size - 1)
     words = text.split()
     chunks = []
     start = 0
@@ -53,7 +54,9 @@ def chunk_text(text: str, chunk_size: int = 500, overlap: int = 50) -> list[str]
         chunk = " ".join(words[start:end])
         if chunk.strip():
             chunks.append(chunk.strip())
-        start = end - overlap  # Overlap for context continuity
+        if end >= len(words):
+            break
+        start = end - safe_overlap  # Guaranteed strictly increasing step
 
     return chunks
 

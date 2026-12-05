@@ -91,7 +91,7 @@ def discover_tafseer_editions(language: str) -> list[dict]:
     )
 
     try:
-        response = requests.get(filtered_url, timeout=20)
+        response = get_with_retry(filtered_url, timeout=20, label=f"alquran:editions:{normalized_language}")
         response.raise_for_status()
         payload = response.json()
         if payload.get("code") == 200:
@@ -113,7 +113,7 @@ def discover_tafseer_editions(language: str) -> list[dict]:
 
     # Fallback: query all editions and filter locally
     try:
-        response = requests.get(f"{QURAN_API_BASE}/edition", timeout=20)
+        response = get_with_retry(f"{QURAN_API_BASE}/edition", timeout=20, label="alquran:editions:all")
         response.raise_for_status()
         payload = response.json()
         if payload.get("code") != 200:
@@ -270,7 +270,7 @@ def _fetch_from_alquran_cloud(
         human_url = f"https://alquran.cloud/ayah/{surah_number}/{ayah_number}"
 
         try:
-            response = requests.get(url, timeout=15)
+            response = get_with_retry(url, timeout=15, label=f"alquran:tafsir:{edition}")
             response.raise_for_status()
             payload = response.json()
             if payload.get("code") != 200:

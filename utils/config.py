@@ -40,7 +40,7 @@ MODEL_ROUTER = "gemini-2.5-flash"            # Intent classification (fastest)
 MODEL_SCHOLAR = "gemini-2.5-flash"           # Scholarly chat & RAG answers (generous free tier)
 MODEL_EMBEDDING = "gemini-embedding-001"     # Vector embeddings for FAISS RAG
 
-# ── Design Tokens (from design.instructions.md) ──────────────────
+# ── Design Tokens & Dual-Theme System ────────────────────────────
 MIDNIGHT_BLUE = "#1a2a40"
 BG_DARK = "#0F172A"
 GOLD = "#D4AF37"
@@ -48,9 +48,132 @@ EMERALD_DEEP = "#064E3B"
 EMERALD_LIGHT = "#10B981"
 BG_LIGHT = "#F8FAFC"
 
+ARABIC_SCRIPTS = {
+    "uthmani": "Uthmani",
+    "indopak": "Indo-Pak",
+}
+
+FONT_SCALE_OPTIONS = {
+    "Compact": 0.9,
+    "Standard": 1.0,
+    "Large": 1.15,
+    "Extra Large": 1.3,
+}
+
+THEMES = {
+    "midnight": {
+        "name": "Midnight",
+        "color_scheme": "dark",
+        "bg_app": "#0B1320",
+        "bg_elevated": "#132033",
+        "bg_mushaf": "#101B2D",
+        "bg_card_alt": "#17263C",
+        "bg_sidebar": "#0A111D",
+        "bg_input": "#0F1A2B",
+        "text_primary": "#F1F5F9",
+        "text_secondary": "#CBD5E1",
+        "text_muted": "#94A3B8",
+        "border_ui": "rgba(148, 163, 184, 0.42)",
+        "border_subtle": "rgba(148, 163, 184, 0.24)",
+        "tier_quran_accent": "#E2B94B",
+        "tier_quran_surface": "#111E33",
+        "tier_quran_border": "rgba(226, 185, 75, 0.55)",
+        "tier_quran_badge_bg": "rgba(226, 185, 75, 0.14)",
+        "tier_hadith_accent": "#34D399",
+        "tier_hadith_surface": "#0F2420",
+        "tier_hadith_border": "rgba(52, 211, 153, 0.45)",
+        "tier_tafsir_accent": "#E2C275",
+        "tier_tafsir_surface": "#162235",
+        "tier_tafsir_border": "rgba(148, 163, 184, 0.35)",
+        "tier_ai_accent": "#93C5FD",
+        "tier_ai_surface": "#131C2E",
+        "tier_ai_border": "rgba(147, 197, 253, 0.38)",
+        "tier_ai_user_bg": "rgba(147, 197, 253, 0.12)",
+        "warn_accent": "#FBBF24",
+        "warn_surface": "#261E0F",
+        "danger_accent": "#F87171",
+    },
+    "parchment": {
+        "name": "Mushaf Parchment",
+        "color_scheme": "light",
+        "bg_app": "#F7F3EA",
+        "bg_elevated": "#EFE9DC",
+        "bg_mushaf": "#FCF9F2",
+        "bg_card_alt": "#F2ECE0",
+        "bg_sidebar": "#EFE9DC",
+        "bg_input": "#FFFFFF",
+        "text_primary": "#1C1917",
+        "text_secondary": "#374151",
+        "text_muted": "#57534E",
+        "border_ui": "rgba(87, 83, 78, 0.42)",
+        "border_subtle": "rgba(87, 83, 78, 0.24)",
+        "tier_quran_accent": "#7C5808",
+        "tier_quran_surface": "#FCF9F2",
+        "tier_quran_border": "rgba(124, 88, 8, 0.48)",
+        "tier_quran_badge_bg": "rgba(124, 88, 8, 0.10)",
+        "tier_hadith_accent": "#047857",
+        "tier_hadith_surface": "#ECFDF5",
+        "tier_hadith_border": "rgba(4, 120, 87, 0.40)",
+        "tier_tafsir_accent": "#475569",
+        "tier_tafsir_surface": "#F4EFE6",
+        "tier_tafsir_border": "rgba(71, 85, 105, 0.35)",
+        "tier_ai_accent": "#1D4ED8",
+        "tier_ai_surface": "#EFF4FB",
+        "tier_ai_border": "rgba(29, 78, 216, 0.34)",
+        "tier_ai_user_bg": "rgba(29, 78, 216, 0.08)",
+        "warn_accent": "#92400E",
+        "warn_surface": "#FEF3C7",
+        "danger_accent": "#B91C1C",
+    },
+}
+
 # ── Logo ──────────────────────────────────────────────────────────
 _APP_DIR = Path(__file__).resolve().parent.parent
 LOGO_PATH = _APP_DIR / "Hadayah AI.png"
+
+
+def get_logo_svg(theme_key: str = "midnight", size: int = 52, compact: bool = False) -> str:
+    """Return a theme-aware inline SVG brand mark (Rub el Hizb + Open Mushaf, no eye/raster)."""
+    tokens = THEMES.get(theme_key, THEMES["midnight"])
+    gold = tokens["tier_quran_accent"]
+    emerald = tokens["tier_hadith_accent"]
+    surface = tokens["bg_mushaf"]
+    ink = tokens["text_primary"]
+    muted = tokens["text_muted"]
+
+    svg_raw = f"""<svg width="{size}" height="{size}" viewBox="0 0 64 64" fill="none" xmlns="http://www.w3.org/2000/svg">
+  <rect x="14" y="14" width="36" height="36" rx="3" stroke="{gold}" stroke-width="2.2" fill="{surface}"/>
+  <rect x="14" y="14" width="36" height="36" rx="3" transform="rotate(45 32 32)" stroke="{gold}" stroke-width="2.2" fill="{surface}" fill-opacity="0.88"/>
+  <circle cx="32" cy="32" r="15" stroke="{emerald}" stroke-width="1.2" stroke-opacity="0.65"/>
+  <path d="M21 36.5C24.5 34.5 28.5 34.5 32 36.8C35.5 34.5 39.5 34.5 43 36.5V26.5C39.5 24.5 35.5 24.8 32 27.2C28.5 24.8 24.5 24.5 21 26.5V36.5Z" stroke="{ink}" stroke-width="1.8" stroke-linejoin="round"/>
+  <line x1="32" y1="27.2" x2="32" y2="36.8" stroke="{gold}" stroke-width="1.6"/>
+  <line x1="32" y1="18.5" x2="32" y2="22" stroke="{gold}" stroke-width="1.6" stroke-linecap="round"/>
+  <line x1="26.5" y1="20.5" x2="28.3" y2="23.2" stroke="{gold}" stroke-width="1.4" stroke-linecap="round"/>
+  <line x1="37.5" y1="20.5" x2="35.7" y2="23.2" stroke="{gold}" stroke-width="1.4" stroke-linecap="round"/>
+</svg>""".strip()
+
+    b64_svg = base64.b64encode(svg_raw.encode("utf-8")).decode("ascii")
+    svg_emblem = (
+        f'<img src="data:image/svg+xml;base64,{b64_svg}" width="{size}" height="{size}" '
+        f'alt="Hidayah AI emblem" style="display:block; flex-shrink:0;" />'
+    )
+
+    if compact:
+        return svg_emblem
+
+    return f"""
+    <div style="display:flex; flex-direction:column; align-items:center; gap:0.35rem; padding:0.25rem 0;">
+      {svg_emblem}
+      <div style="text-align:center; line-height:1.15;">
+        <div style="font-family:'Playfair Display', serif; font-size:1.35rem; font-weight:700; color:{ink}; letter-spacing:0.02em;">
+          Hidayah<span style="color:{gold};"> AI</span>
+        </div>
+        <div lang="ar" dir="rtl" style="font-family:'Amiri', serif; font-size:0.95rem; color:{muted}; margin-top:0.1rem;">
+          هداية
+        </div>
+      </div>
+    </div>
+    """.strip()
 
 
 def get_logo_base64() -> str:
@@ -120,7 +243,11 @@ SUNNAH_API_BASE = "https://api.sunnah.com/v1"
 HADITH_PROVIDER_PRIMARY = "sunnah_api"      # "sunnah_api" | "web_search"
 HADITH_TRUSTED_DOMAINS = [
     "sunnah.com",
+]
+COMMENTARY_TRUSTED_DOMAINS = [
     "islamqa.info",
+    "islamqa.org",
+    "seekersguidance.org",
 ]
 HADITH_MAX_RESULTS = 4
 CANONICAL_LINK_FALLBACK = "api_fallback"

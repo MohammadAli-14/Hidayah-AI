@@ -4,9 +4,13 @@ let playlist = [];
 let currentIndex = 0;
 let currentSubIndex = 0;
 let isPlaying = false;
+let loopAyah = false;
+let playbackRate = 1.0;
+let activeTheme = "midnight";
 let audioEl = null;
 let nextAudioEl = null;
 let initialized = false;
+let isSeeking = false;
 
 function sendMessage(type, data = {}) {
   window.parent.postMessage(
@@ -31,6 +35,14 @@ function setComponentReady() {
   sendMessage("streamlit:componentReady", { apiVersion: 1 });
 }
 
+function escapeHtml(str) {
+  return String(str || "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;");
+}
+
 function fmt(seconds) {
   if (!seconds || Number.isNaN(seconds)) return "0:00";
   const m = Math.floor(seconds / 60);
@@ -38,83 +50,224 @@ function fmt(seconds) {
   return `${m}:${s < 10 ? "0" : ""}${s}`;
 }
 
+function getTracks(item) {
+  if (!item) return [];
+  if (Array.isArray(item.tracks) && item.tracks.length > 0) {
+    return item.tracks;
+  }
+  return (item.urls || []).map((u) => ({
+    url: u,
+    kind: "tilawah",
+    label: item.mode || "Arabic Recitation",
+  }));
+}
+
+function applyPlaybackRate(el) {
+  if (!el) return;
+  el.defaultPlaybackRate = playbackRate;
+  el.playbackRate = playbackRate;
+}
+
+function bindTimeDisplay() {
+  const seekRange = document.getElementById("seekRange");
+  const curTime = document.getElementById("curTime");
+  const durTime = document.getElementById("durTime");
+  if (!audioEl || !seekRange || !curTime || !durTime) return;
+
+  durTime.textContent = fmt(audioEl.duration);
+  curTime.textContent = fmt(audioEl.currentTime);
+  if (audioEl.duration && !isSeeking) {
+    seekRange.value = String(Math.round((audioEl.currentTime / audioEl.duration) * 1000));
+  }
+}
+
 function renderUI() {
+  document.documentElement.setAttribute("data-theme", activeTheme);
+
   const item = playlist[currentIndex] || {};
+  const tracks = getTracks(item);
+  const activeTrack = tracks[currentSubIndex] || tracks[0] || {};
+  const isTranslation = activeTrack.kind === "translation";
   const total = playlist.length || 1;
   const pct = ((currentIndex + 1) / total) * 100;
 
+  const badgeText = isTranslation ? "Translation (Tarjamah)" : "Tilawah (Quran)";
+  const trackLabel = activeTrack.label || item.mode || "Arabic (Mishary Rashid)";
+
   root.innerHTML = `
-    <div style="
-      background: rgba(26,42,64,0.95);
-      border-top: 1px solid rgba(212,175,55,0.2);
-      border-radius: 0 0 1rem 1rem;
-      padding: 0.75rem 1.5rem 0.6rem 1.5rem;
-      position: relative;
-      color: #e2e8f0;
-    ">
-      <div style="position:absolute;top:0;left:0;right:0;height:3px;background:rgba(148,163,184,0.2);">
-        <div style="height:100%;width:${pct}%;background:#D4AF37;position:relative;transition:width 0.3s ease;">
-          <div style="position:absolute;right:-4px;top:-3px;width:9px;height:9px;border-radius:50%;background:#fff;border:2px solid #D4AF37;"></div>
-        </div>
-      </div>
-      <div style="display:flex;align-items:center;justify-content:space-between;margin-top:0.25rem;">
-        <div style="display:flex;align-items:center;gap:0.75rem;min-width:220px;">
-          <span style="color:#D4AF37;font-size:0.8rem;font-weight:700;">${item.surah || ""} : ${item.ayahNum || ""}</span>
-          <span style="color:#64748b;font-size:0.7rem;">Ayah ${currentIndex + 1} of ${total}</span>
-        </div>
-        <div style="display:flex;align-items:center;gap:0.5rem;color:#94a3b8;font-size:0.62rem;text-transform:uppercase;letter-spacing:0.05em;">
-          ${item.mode || "Arabic (Mishary Rashid)"}
-        </div>
+    <div class="player-card" role="region" aria-label="Quran and Translation Audio Player">
+      <div class="progress-rail" aria-hidden="true">
+        <div class="progress-fill" style="width:${pct}%"></div>
       </div>
 
-      <div style="display:flex;align-items:center;gap:0.5rem;margin-top:0.45rem;">
-        <span id="curTime" style="font-size:0.62rem;color:#94a3b8;min-width:38px;">0:00</span>
-        <div id="seekTrack" style="flex:1;height:4px;background:rgba(148,163,184,0.2);border-radius:2px;cursor:pointer;position:relative;">
-          <div id="seekFill" style="height:100%;width:0%;background:#D4AF37;border-radius:2px;"></div>
-          <div id="seekThumb" style="width:10px;height:10px;border-radius:50%;background:#fff;border:2px solid #D4AF37;position:absolute;top:-3px;left:0%;"></div>
+      <div class="top-row">
+        <div class="meta-group">
+          <span class="surah-label">${escapeHtml(item.surah || "")} : ${escapeHtml(item.ayahNum || "")}</span>
+          <span class="ayah-count">Ayah ${currentIndex + 1} of ${total}</span>
+          <span class="kind-badge ${isTranslation ? "is-translation" : ""}">${escapeHtml(badgeText)}</span>
         </div>
-        <span id="durTime" style="font-size:0.62rem;color:#94a3b8;min-width:38px;text-align:right;">0:00</span>
+        <div class="track-sub">${escapeHtml(trackLabel)}</div>
       </div>
 
-      <div style="display:flex;align-items:center;justify-content:center;gap:0.8rem;margin-top:0.5rem;">
-        <button id="prevBtn" style="background:rgba(255,255,255,0.05);border:1px solid rgba(148,163,184,0.15);color:#cbd5e1;border-radius:0.5rem;padding:0.35rem 0.9rem;font-size:0.78rem;cursor:pointer;">Prev</button>
-        <button id="playBtn" style="background:rgba(212,175,55,0.15);border:1px solid rgba(212,175,55,0.4);color:#D4AF37;border-radius:0.5rem;padding:0.4rem 1.4rem;font-size:0.85rem;font-weight:600;cursor:pointer;">${isPlaying ? "Pause" : "Play"}</button>
-        <button id="nextBtn" style="background:rgba(255,255,255,0.05);border:1px solid rgba(148,163,184,0.15);color:#cbd5e1;border-radius:0.5rem;padding:0.35rem 0.9rem;font-size:0.78rem;cursor:pointer;">Next</button>
+      <div class="seek-row">
+        <span id="curTime" class="time-label">0:00</span>
+        <input
+          id="seekRange"
+          class="seek-range"
+          type="range"
+          min="0"
+          max="1000"
+          value="0"
+          aria-label="Seek within current audio track"
+        />
+        <span id="durTime" class="time-label end">0:00</span>
+      </div>
+
+      <div class="controls-row">
+        <div class="transport-group">
+          <button id="prevBtn" class="ctrl-btn" type="button" aria-label="Previous ayah">Prev</button>
+          <button id="playBtn" class="ctrl-btn primary" type="button" aria-label="${isPlaying ? "Pause audio" : "Play audio"}">${isPlaying ? "Pause" : "Play"}</button>
+          <button id="nextBtn" class="ctrl-btn" type="button" aria-label="Next ayah">Next</button>
+        </div>
+        <div class="utility-group">
+          <button id="loopBtn" class="ctrl-btn" type="button" aria-pressed="${loopAyah}" aria-label="Repeat current ayah for Hifz">
+            ${loopAyah ? "Loop Ayah: On" : "Loop Ayah"}
+          </button>
+          <select id="speedSelect" class="speed-select" aria-label="Playback speed">
+            <option value="0.75" ${playbackRate === 0.75 ? "selected" : ""}>0.75x</option>
+            <option value="1" ${playbackRate === 1.0 ? "selected" : ""}>1.0x</option>
+            <option value="1.25" ${playbackRate === 1.25 ? "selected" : ""}>1.25x</option>
+          </select>
+        </div>
       </div>
     </div>
   `;
 
-  const prevBtn = document.getElementById("prevBtn");
-  const playBtn = document.getElementById("playBtn");
-  const nextBtn = document.getElementById("nextBtn");
-  const seekTrack = document.getElementById("seekTrack");
-  const seekFill = document.getElementById("seekFill");
-  const seekThumb = document.getElementById("seekThumb");
-  const curTime = document.getElementById("curTime");
-  const durTime = document.getElementById("durTime");
+  document.getElementById("prevBtn").onclick = () => setIndex(currentIndex - 1, true);
+  document.getElementById("nextBtn").onclick = () => setIndex(currentIndex + 1, true);
+  document.getElementById("playBtn").onclick = () => togglePlay();
 
-  prevBtn.onclick = () => setIndex(currentIndex - 1, true);
-  nextBtn.onclick = () => setIndex(currentIndex + 1, true);
-  playBtn.onclick = () => togglePlay();
+  document.getElementById("loopBtn").onclick = () => {
+    loopAyah = !loopAyah;
+    renderUI();
+  };
 
-  seekTrack.onclick = (e) => {
-    if (!audioEl || !audioEl.duration) return;
-    const rect = seekTrack.getBoundingClientRect();
-    const pct = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
-    audioEl.currentTime = pct * audioEl.duration;
+  document.getElementById("speedSelect").onchange = (e) => {
+    playbackRate = parseFloat(e.target.value) || 1.0;
+    applyPlaybackRate(audioEl);
+    applyPlaybackRate(nextAudioEl);
+  };
+
+  const seekRange = document.getElementById("seekRange");
+  seekRange.oninput = () => {
+    isSeeking = true;
+    if (audioEl && audioEl.duration) {
+      const targetTime = (Number(seekRange.value) / 1000) * audioEl.duration;
+      document.getElementById("curTime").textContent = fmt(targetTime);
+    }
+  };
+  seekRange.onchange = () => {
+    if (audioEl && audioEl.duration) {
+      audioEl.currentTime = (Number(seekRange.value) / 1000) * audioEl.duration;
+    }
+    isSeeking = false;
   };
 
   if (audioEl) {
-    audioEl.ontimeupdate = () => {
-      if (!audioEl.duration) return;
-      const pct = (audioEl.currentTime / audioEl.duration) * 100;
-      seekFill.style.width = `${pct}%`;
-      seekThumb.style.left = `${pct}%`;
-      curTime.textContent = fmt(audioEl.currentTime);
-    };
-    audioEl.onloadedmetadata = () => {
-      durTime.textContent = fmt(audioEl.duration);
-    };
+    audioEl.ontimeupdate = bindTimeDisplay;
+    audioEl.onloadedmetadata = bindTimeDisplay;
+    bindTimeDisplay();
+  }
+
+  setFrameHeight(root.scrollHeight + 6);
+}
+
+function safePlay(el) {
+  if (!el) return;
+  const playPromise = el.play();
+  if (playPromise && typeof playPromise.then === "function") {
+    playPromise
+      .then(() => {
+        if (!isPlaying) {
+          isPlaying = true;
+          notifyParent();
+          renderUI();
+        }
+      })
+      .catch(() => {
+        isPlaying = false;
+        notifyParent();
+        renderUI();
+      });
+  } else {
+    isPlaying = true;
+  }
+}
+
+function handleAudioEnded() {
+  const currentItem = playlist[currentIndex] || {};
+  const currentTracks = getTracks(currentItem);
+
+  if (currentSubIndex < currentTracks.length - 1) {
+    currentSubIndex++;
+    const nextSubUrl = (currentTracks[currentSubIndex] || {}).url || "";
+
+    const preloadedSrc = nextAudioEl ? (nextAudioEl.currentSrc || nextAudioEl.src || "") : "";
+    if (nextAudioEl && nextSubUrl && preloadedSrc.includes(nextSubUrl)) {
+      const prevAudio = audioEl;
+      audioEl = nextAudioEl;
+      nextAudioEl = prevAudio;
+      audioEl.onended = handleAudioEnded;
+      applyPlaybackRate(audioEl);
+      safePlay(audioEl);
+      preloadNextUrl(currentIndex, currentSubIndex + 1);
+      renderUI();
+      return;
+    }
+
+    audioEl.src = nextSubUrl;
+    audioEl.load();
+    applyPlaybackRate(audioEl);
+    if (isPlaying) {
+      safePlay(audioEl);
+    }
+    preloadNextUrl(currentIndex, currentSubIndex + 1);
+    renderUI();
+    return;
+  }
+
+  if (loopAyah) {
+    setIndex(currentIndex, true);
+    return;
+  }
+
+  currentSubIndex = 0;
+  if (currentIndex < playlist.length - 1) {
+    const nextIndex = currentIndex + 1;
+    const nextItem = playlist[nextIndex] || {};
+    const nextTracks = getTracks(nextItem);
+    const nextUrl = nextTracks.length > 0 ? (nextTracks[0].url || "") : "";
+
+    const preloadedSrc = nextAudioEl ? (nextAudioEl.currentSrc || nextAudioEl.src || "") : "";
+    if (nextAudioEl && nextUrl && preloadedSrc.includes(nextUrl)) {
+      const prevAudio = audioEl;
+      audioEl = nextAudioEl;
+      nextAudioEl = prevAudio;
+      audioEl.onended = handleAudioEnded;
+      applyPlaybackRate(audioEl);
+      currentIndex = nextIndex;
+      safePlay(audioEl);
+      preloadNextUrl(currentIndex, 1);
+      notifyParent();
+      renderUI();
+      return;
+    }
+
+    setIndex(nextIndex, true);
+  } else {
+    isPlaying = false;
+    notifyParent();
+    renderUI();
   }
 }
 
@@ -122,94 +275,33 @@ function ensureAudio() {
   if (!audioEl) {
     audioEl = new Audio();
     audioEl.preload = "auto";
-    audioEl.onended = () => {
-      const currentItem = playlist[currentIndex] || {};
-      const currentUrls = currentItem.urls || [];
-
-      // Advance sub-index if there are more translations for this Ayah
-      if (currentSubIndex < currentUrls.length - 1) {
-        currentSubIndex++;
-        const nextSubUrl = currentUrls[currentSubIndex] || "";
-
-        const preloadedSrc = nextAudioEl ? (nextAudioEl.currentSrc || nextAudioEl.src || "") : "";
-        if (nextAudioEl && nextSubUrl && preloadedSrc.includes(nextSubUrl)) {
-          const prevAudio = audioEl;
-          audioEl = nextAudioEl;
-          nextAudioEl = prevAudio;
-          audioEl.onended = prevAudio.onended;
-          isPlaying = true;
-          audioEl.play().catch(() => { });
-          preloadNextUrl(currentIndex, currentSubIndex + 1);
-          renderUI();
-          return;
-        }
-
-        audioEl.src = nextSubUrl;
-        audioEl.load();
-        if (isPlaying) {
-          audioEl.play().catch(() => { });
-        }
-        preloadNextUrl(currentIndex, currentSubIndex + 1);
-        renderUI();
-        return;
-      }
-
-      // If no more sub-urls, advance to next Ayah
-      currentSubIndex = 0;
-      if (currentIndex < playlist.length - 1) {
-        const nextIndex = currentIndex + 1;
-        const nextItem = playlist[nextIndex] || {};
-        const nextUrl = (nextItem.urls && nextItem.urls.length > 0) ? nextItem.urls[0] : "";
-
-        const preloadedSrc = nextAudioEl ? (nextAudioEl.currentSrc || nextAudioEl.src || "") : "";
-        if (nextAudioEl && nextUrl && preloadedSrc.includes(nextUrl)) {
-          const prevAudio = audioEl;
-          audioEl = nextAudioEl;
-          nextAudioEl = prevAudio;
-
-          audioEl.onended = prevAudio.onended;
-          currentIndex = nextIndex;
-          isPlaying = true;
-          audioEl.play().catch(() => { });
-          preloadNextUrl(currentIndex, 1);
-          notifyParent();
-          renderUI();
-          return;
-        }
-
-        // Fallback path when preload is unavailable.
-        setIndex(nextIndex, true);
-      } else {
-        isPlaying = false;
-        notifyParent();
-        renderUI();
-      }
-    };
+    audioEl.onended = handleAudioEnded;
+    applyPlaybackRate(audioEl);
   }
-
   if (!nextAudioEl) {
     nextAudioEl = new Audio();
     nextAudioEl.preload = "auto";
+    applyPlaybackRate(nextAudioEl);
   }
 }
 
 function preloadNextUrl(idx, subIdx) {
   if (!nextAudioEl) return;
-  let nextItem = playlist[idx] || {};
-  let urls = nextItem.urls || [];
+  let item = playlist[idx] || {};
+  let tracks = getTracks(item);
 
   let targetUrl = "";
-  if (subIdx < urls.length) {
-    targetUrl = urls[subIdx];
+  if (subIdx < tracks.length) {
+    targetUrl = (tracks[subIdx] || {}).url || "";
   } else {
-    const nextIdx = idx + 1;
+    const nextIdx = loopAyah ? idx : idx + 1;
     if (nextIdx >= playlist.length) {
       nextAudioEl.removeAttribute("src");
       return;
     }
-    nextItem = playlist[nextIdx] || {};
-    urls = nextItem.urls || [];
-    targetUrl = urls[0] || "";
+    item = playlist[nextIdx] || {};
+    tracks = getTracks(item);
+    targetUrl = tracks.length > 0 ? (tracks[0].url || "") : "";
   }
 
   if (!targetUrl) {
@@ -221,6 +313,7 @@ function preloadNextUrl(idx, subIdx) {
   if (!currentNextSrc.includes(targetUrl)) {
     nextAudioEl.src = targetUrl;
     nextAudioEl.load();
+    applyPlaybackRate(nextAudioEl);
   }
 }
 
@@ -230,13 +323,15 @@ function setIndex(idx, autoplay) {
   currentSubIndex = 0;
   ensureAudio();
   const item = playlist[currentIndex] || {};
-  const targetUrl = (item.urls && item.urls.length > 0) ? item.urls[0] : "";
+  const tracks = getTracks(item);
+  const targetUrl = tracks.length > 0 ? (tracks[0].url || "") : "";
   if (targetUrl) {
     audioEl.src = targetUrl;
     audioEl.load();
+    applyPlaybackRate(audioEl);
     if (autoplay) {
-      audioEl.play().catch(() => { });
       isPlaying = true;
+      safePlay(audioEl);
     }
   }
   preloadNextUrl(currentIndex, currentSubIndex + 1);
@@ -247,8 +342,9 @@ function setIndex(idx, autoplay) {
 function togglePlay() {
   ensureAudio();
   if (audioEl.paused) {
-    audioEl.play().catch(() => { });
+    applyPlaybackRate(audioEl);
     isPlaying = true;
+    safePlay(audioEl);
   } else {
     audioEl.pause();
     isPlaying = false;
@@ -267,32 +363,38 @@ function notifyParent() {
 function onRender(data) {
   if (!data) return;
   playlist = data.playlist || [];
+  activeTheme = data.theme === "parchment" ? "parchment" : "midnight";
   const startIndex = data.start_index || 0;
   const playFlag = !!data.is_playing;
 
   ensureAudio();
 
-  // Keep internal audio in sync with server state.
-  // Important: on first render currentIndex can already equal startIndex (both 0),
-  // so we must still load the source if audioEl has no src yet.
   const previousSrc = audioEl.currentSrc || audioEl.src || "";
   const targetItem = playlist[startIndex] || {};
-  const targetUrl = (targetItem.urls && targetItem.urls.length > 0) ? targetItem.urls[0] : "";
+  const targetTracks = getTracks(targetItem);
+  const matchedSubIdx = targetTracks.findIndex(
+    (t) => t && t.url && previousSrc.includes(t.url),
+  );
+  const targetUrl = targetTracks.length > 0 ? (targetTracks[0].url || "") : "";
 
-  if (currentIndex !== startIndex || !previousSrc || (targetUrl && !previousSrc.includes(targetUrl))) {
+  if (currentIndex === startIndex && matchedSubIdx >= 0) {
+    currentSubIndex = matchedSubIdx;
+  } else {
     currentIndex = startIndex;
     currentSubIndex = 0;
-    if (targetUrl) {
+    if (targetUrl && !previousSrc.includes(targetUrl)) {
       audioEl.src = targetUrl;
       audioEl.load();
+      applyPlaybackRate(audioEl);
     }
   }
 
   preloadNextUrl(currentIndex, currentSubIndex + 1);
 
   if (playFlag && audioEl.paused) {
-    audioEl.play().catch(() => { });
+    applyPlaybackRate(audioEl);
     isPlaying = true;
+    safePlay(audioEl);
   }
   if (!playFlag && !audioEl.paused) {
     audioEl.pause();
@@ -300,7 +402,6 @@ function onRender(data) {
   }
 
   renderUI();
-  setFrameHeight(root.scrollHeight + 8);
 }
 
 window.addEventListener("message", (event) => {
@@ -312,5 +413,5 @@ window.addEventListener("message", (event) => {
 if (!initialized) {
   initialized = true;
   setComponentReady();
-  setFrameHeight(220);
+  setFrameHeight(145);
 }

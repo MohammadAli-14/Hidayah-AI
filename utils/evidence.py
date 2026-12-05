@@ -1,40 +1,82 @@
 """
-Hidayah AI — Evidence Normalization
-Normalizes Tafseer/Hadith payloads for consistent UI rendering and citations.
-Provides shared confidence formatting for all UI surfaces.
+Hidayah AI — Evidence Normalization & Epistemic Guardrails
+Normalizes Tafseer/Hadith payloads, classifies Hadith authentication grades,
+filters fabricated narrations, and detects fiqh/ruling queries.
 """
 
+import re
 
-# ── Shared Confidence Formatter ──────────────────────────────────
+_FIQH_QUERY_RE = re.compile(
+    r"\b("
+    r"fiqh|fatwa|fatawa|ruling|rulings|halal|haram|haraam|makruh|mustahab|wajib|fard|"
+    r"permissible|forbidden|prohibited|allowed|valid|invalid|invalidate|exemption|"
+    r"madhhab|madhab|hanafi|shafi|maliki|hanbali|ikhtilaf|scholarly\s+opinion|"
+    r"fasting\s+rules|prayer\s+rules|zakat|nikah|talaq|inheritance|qada|fidyah|kaffarah|"
+    r"jaiz|najaiz|gunah|roza|namaz|wudu|ghusl"
+    r")\b",
+    re.IGNORECASE,
+)
+
+
+def classify_hadith_grade(grade: str) -> str:
+    """Classify a Hadith authentication grade string into a canonical bucket."""
+    grade_lower = (grade or "").lower()
+    if not grade_lower:
+        return "unknown"
+    if any(tok in grade_lower for tok in ("fabricated", "maudu", "mawdu", "matruk", "batil")):
+        return "mawdu"
+    if any(tok in grade_lower for tok in ("da'if", "daif", "weak", "munkar")):
+        return "daif"
+    if "sahih" in grade_lower:
+        return "sahih"
+    if "hasan" in grade_lower:
+        return "hasan"
+    return "unknown"
+
+
+def filter_and_partition_hadith(items: list[dict]) -> tuple[list[dict], list[dict]]:
+    """Drop Mawdu (fabricated) narrations and split Da'if (weak) from primary items."""
+    primary: list[dict] = []
+    weak: list[dict] = []
+
+    for item in items or []:
+        grade = item.get("metadata", {}).get("grade", "")
+        bucket = classify_hadith_grade(grade)
+        if bucket == "mawdu":
+            continue
+        if bucket == "daif":
+            weak.append(item)
+        else:
+            primary.append(item)
+
+    return primary, weak
+
+
+def detect_fiqh_or_ruling_query(query: str, answer: str = "") -> bool:
+    """Detect whether a user query or answer touches fiqh rulings or ikhtilaf."""
+    combined = f"{query or ''}\n{answer or ''}"
+    return bool(_FIQH_QUERY_RE.search(combined))
+
+
 def format_confidence(
     status: str,
     source_type: str = "",
     used_fallback: bool = False,
     hadith_grade: str = "",
 ) -> str:
-    """Return a user-friendly confidence label for source display.
-
-    Used by verse_context_panel, chat_panel, and any future citation surface.
-
-    Args:
-        status: canonical_status field (verified / domain_verified / unverified).
-        source_type: e.g. "tafsir", "hadith_collection", "scholarly_commentary".
-        used_fallback: Whether a language fallback was used.
-        hadith_grade: Optional hadith authentication grade (Sahih / Hasan / Da'if).
-    """
+    """Return a user-friendly confidence label for source display."""
     normalized_status = (status or "unverified").lower()
     normalized_type = (source_type or "").lower()
 
-    # Hadith-specific grading takes priority
     if hadith_grade:
-        grade_lower = hadith_grade.lower()
-        if "sahih" in grade_lower:
+        bucket = classify_hadith_grade(hadith_grade)
+        if bucket == "sahih":
             base = "High — Sahih"
-        elif "hasan" in grade_lower:
+        elif bucket == "hasan":
             base = "Moderate — Hasan"
-        elif "da'if" in grade_lower or "daif" in grade_lower or "weak" in grade_lower:
+        elif bucket == "daif":
             base = "Low — Da'if (Weak)"
-        elif "fabricated" in grade_lower or "maudu" in grade_lower:
+        elif bucket == "mawdu":
             base = "Rejected — Fabricated"
         else:
             base = f"Graded: {hadith_grade}"
@@ -42,8 +84,6 @@ def format_confidence(
         base = "High"
     elif normalized_status in {"verified", "domain_verified"}:
         base = "Moderate"
-    elif normalized_status == "unverified":
-        base = "Needs Verification"
     else:
         base = "Needs Verification"
 

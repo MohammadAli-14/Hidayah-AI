@@ -1,25 +1,24 @@
 """
 Hidayah AI — Main Application Entry Point
-30-Day Ramadan Research Companion
+Quranic Study & Research Companion
 
-Assembles all UI components, injects Tailwind CSS, and manages the application flow.
+Assembles theme tokens, navigation, Quran display, accessible audio player,
+verse context (Tafsir/Hadith/Commentary), and Scholar AI panel.
 Run with: streamlit run app.py
 """
 
 import streamlit as st
 
-
 st.set_page_config(
-    page_title="Hidayah AI — Ramadan Research Companion",
+    page_title="Hidayah AI | Quranic Study & Research Companion",
     page_icon="🕌",
     layout="wide",
     initial_sidebar_state="expanded",
 )
 
-
 from utils.state import init_session_state
-from utils.quran_api import fetch_juz_combined, get_surah_info_for_juz
-from utils.config import GOLD, MIDNIGHT_BLUE, BG_DARK, JUZ_DATA, AUDIO_MODES
+from utils.quran_api import fetch_juz_combined, fetch_surah_combined
+from utils.config import JUZ_DATA, THEMES
 from ui.sidebar import render_sidebar
 from ui.header import render_header
 from ui.quran_display import render_quran_view
@@ -30,201 +29,280 @@ from ui.chat_panel import render_chat_panel
 # ── Initialize Session State ─────────────────────────────────
 init_session_state()
 
-# ── Inject Global CSS & Fonts (Tailwind + Custom) ────────────
+active_theme_key = st.session_state.get("theme", "midnight")
+tokens = THEMES.get(active_theme_key, THEMES["midnight"])
+font_scale = float(st.session_state.get("font_scale", 1.0))
+
+# ── Inject Google Fonts (Uthmani, Indo-Pak, Nastaliq Urdu, UI) ─
 st.markdown(
     """
-    <!-- Google Fonts -->
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=Amiri:ital,wght@0,400;0,700;1,400&family=Inter:wght@300;400;500;600;700&family=Playfair+Display:wght@600;700&display=swap" rel="stylesheet">
-    <link href="https://fonts.googleapis.com/icon?family=Material+Icons+Round" rel="stylesheet">
+    <link href="https://fonts.googleapis.com/css2?family=Amiri:ital,wght@0,400;0,700;1,400&family=Inter:wght@400;500;600;700&family=Noto+Nastaliq+Urdu:wght@400;600;700&family=Playfair+Display:wght@600;700&family=Scheherazade+New:wght@400;700&display=swap" rel="stylesheet">
     """,
     unsafe_allow_html=True,
 )
 
+# ── Explicit Theme Tokens & Portal Parity CSS ────────────────
 st.markdown(
     f"""
     <style>
-        /* ── Design Tokens & Variables ────────────────────── */
         :root {{
-            --gold: #D4AF37;
-            --gold-light: #F3E5AB;
-            --bg-dark: #0F172A;
-            --glass-bg: rgba(26, 42, 64, 0.7);
-            --glass-border: rgba(148, 163, 184, 0.15);
-            --sharp-radius: 2px;
-            --premium-shadow: 0 10px 30px -10px rgba(0, 0, 0, 0.5);
+            color-scheme: {tokens['color_scheme']};
+            --bg-app: {tokens['bg_app']};
+            --bg-elevated: {tokens['bg_elevated']};
+            --bg-mushaf: {tokens['bg_mushaf']};
+            --bg-card-alt: {tokens['bg_card_alt']};
+            --bg-sidebar: {tokens['bg_sidebar']};
+            --bg-input: {tokens['bg_input']};
+            --text-primary: {tokens['text_primary']};
+            --text-secondary: {tokens['text_secondary']};
+            --text-muted: {tokens['text_muted']};
+            --border-ui: {tokens['border_ui']};
+            --border-subtle: {tokens['border_subtle']};
+            --tier-quran-accent: {tokens['tier_quran_accent']};
+            --tier-quran-surface: {tokens['tier_quran_surface']};
+            --tier-quran-border: {tokens['tier_quran_border']};
+            --tier-quran-badge-bg: {tokens['tier_quran_badge_bg']};
+            --tier-hadith-accent: {tokens['tier_hadith_accent']};
+            --tier-hadith-surface: {tokens['tier_hadith_surface']};
+            --tier-hadith-border: {tokens['tier_hadith_border']};
+            --tier-tafsir-accent: {tokens['tier_tafsir_accent']};
+            --tier-tafsir-surface: {tokens['tier_tafsir_surface']};
+            --tier-tafsir-border: {tokens['tier_tafsir_border']};
+            --tier-ai-accent: {tokens['tier_ai_accent']};
+            --tier-ai-surface: {tokens['tier_ai_surface']};
+            --tier-ai-border: {tokens['tier_ai_border']};
+            --tier-ai-user-bg: {tokens['tier_ai_user_bg']};
+            --warn-accent: {tokens['warn_accent']};
+            --warn-surface: {tokens['warn_surface']};
+            --danger-accent: {tokens['danger_accent']};
+            --font-scale: {font_scale};
+            --scale-ar: calc(1.9rem * var(--font-scale));
+            --scale-ur: calc(1.12rem * var(--font-scale));
+            --scale-en: calc(1.05rem * var(--font-scale));
         }}
 
-        /* ── Global Reset & Theme ─────────────────────────── */
-        [data-testid="stAppViewContainer"] {{
-            background-color: var(--bg-dark) !important;
-            background-image: 
-                radial-gradient(circle at 50% 0%, rgba(26, 42, 64, 1) 0%, rgba(15, 23, 42, 1) 100%),
-                url('https://www.transparenttextures.com/patterns/noise-lines.png') !important;
-            color: #e2e8f0 !important;
+        [data-testid="stAppViewContainer"],
+        .stApp {{
+            background: var(--bg-app) !important;
+            color: var(--text-primary) !important;
             font-family: 'Inter', sans-serif !important;
         }}
 
-        /* ── Hide Streamlit Default Chrome ─────────────────── */
-        #MainMenu {{visibility: hidden;}}
-        footer {{visibility: hidden;}}
-        .stDeployButton {{display: none;}}
-        [data-testid="stDecoration"] {{display: none !important;}}
-
-        /* Transparent top header */
         [data-testid="stHeader"] {{
             background: transparent !important;
         }}
 
-        /* ── Sidebar Toggle (hamburger) ─── */
-        [data-testid="collapsedControl"] {{
-            visibility: visible !important;
-            display: flex !important;
-            position: fixed !important;
-            top: 0.75rem !important;
-            left: 0.75rem !important;
-            z-index: 999999 !important;
-        }}
-        [data-testid="collapsedControl"] button {{
-            background: rgba(26, 42, 64, 0.9) !important;
-            border: 1px solid rgba(212, 175, 55, 0.4) !important;
-            color: var(--gold) !important;
-            border-radius: var(--sharp-radius) !important;
-            width: 2.5rem !important;
-            height: 2.5rem !important;
-            padding: 0 !important;
-            backdrop-filter: blur(12px) !important;
-            box-shadow: var(--premium-shadow) !important;
-            transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1) !important;
-        }}
-        [data-testid="collapsedControl"] button:hover {{
-            transform: translateY(-1px);
-            background: rgba(212, 175, 55, 0.1) !important;
-            box-shadow: 0 0 15px rgba(212, 175, 55, 0.2) !important;
+        #MainMenu,
+        footer,
+        .stDeployButton,
+        [data-testid="stAppDeployButton"],
+        [data-testid="stToolbarActions"],
+        [data-testid="stDecoration"] {{
+            display: none !important;
         }}
 
-        /* ── Sidebar Close (X) button ─────── */
-        [data-testid="stSidebarCollapse"] {{
-            position: absolute !important;
-            top: 0.75rem !important;
-            right: 0.75rem !important;
-            z-index: 10 !important;
-        }}
-        [data-testid="stSidebarCollapse"] button {{
-            background: rgba(15, 23, 42, 0.6) !important;
-            border: 1px solid rgba(212, 175, 55, 0.2) !important;
-            color: var(--gold) !important;
-            border-radius: var(--sharp-radius) !important;
-            transition: all 0.2s ease !important;
-        }}
-
-        /* ── Main Container Padding ───────────────────────── */
         .block-container {{
             padding-top: 1rem !important;
             padding-bottom: 2rem !important;
-            max-width: 95rem !important;
+            max-width: 96rem !important;
         }}
 
-        /* ── Sidebar Styling ───────────────────────────────── */
+        /* ── Sidebar & Native Portals Theme Parity ────────── */
         [data-testid="stSidebar"] {{
-            background: rgba(15, 23, 42, 0.98) !important;
-            backdrop-filter: blur(20px);
-            border-right: 1px solid rgba(148, 163, 184, 0.05);
-        }}
-        [data-testid="stSidebar"] [data-testid="stSidebarContent"] {{
-            padding-top: 3.5rem !important;
+            background: var(--bg-sidebar) !important;
+            border-right: 1px solid var(--border-ui) !important;
+            color: var(--text-primary) !important;
         }}
 
-        /* ── Premium Glass Panels ─────────────────────────── */
-        .glass-panel {{
-            background: var(--glass-bg);
-            backdrop-filter: blur(16px);
-            -webkit-backdrop-filter: blur(16px);
-            border: 1px solid var(--glass-border);
-            border-radius: var(--sharp-radius);
-            box-shadow: var(--premium-shadow);
-            position: relative;
-            overflow: hidden;
+        [data-testid="stAppViewContainer"] label,
+        [data-testid="stSidebar"] label,
+        [data-testid="stAppViewContainer"] .stMarkdown :is(p, h1, h2, h3, h4, h5, h6, li, span, strong, em, blockquote, td, th),
+        [data-testid="stSidebar"] .stMarkdown :is(p, h1, h2, h3, h4, h5, h6, li, span, strong, em),
+        [data-testid="stCaptionContainer"],
+        [data-testid="stCaptionContainer"] * {{
+            color: var(--text-primary) !important;
         }}
-        .glass-panel::before {{
-            content: "";
-            position: absolute;
-            inset: 0;
-            background: url('https://www.transparenttextures.com/patterns/noise-lines.png');
-            opacity: 0.05;
-            pointer-events: none;
+        [data-testid="stCaptionContainer"] {{
+            opacity: 0.85 !important;
         }}
 
-        /* ── Responsive Column Control (CRITICAL) ─────────── */
-        @media (max-width: 992px) {{
-            /* On tablet/mobile, force columns to stack */
+        /* Popovers, BaseWeb Menus & Select Dropdown Portals */
+        [data-testid="stPopoverBody"],
+        [data-testid="stPopoverBody"] > div,
+        [data-baseweb="popover"] > div,
+        [data-baseweb="menu"],
+        [data-baseweb="menu"] ul,
+        [role="listbox"] {{
+            background-color: var(--bg-elevated) !important;
+            background: var(--bg-elevated) !important;
+            color: var(--text-primary) !important;
+            border-color: var(--border-ui) !important;
+        }}
+        [data-testid="stPopoverBody"] :is(p, span, label, div),
+        [data-testid="stRadio"] :is(p, span, label, div),
+        [role="radiogroup"] :is(p, span, label, div),
+        [role="radio"] :is(p, span, label, div),
+        [data-baseweb="radio"] :is(p, span, label, div),
+        [data-testid="stCheckbox"] :is(p, span, label, div),
+        [data-testid="stWidgetLabel"] :is(p, span, label),
+        [role="listbox"] li,
+        [role="option"],
+        [role="option"] * {{
+            color: var(--text-primary) !important;
+        }}
+        [role="option"]:hover,
+        [role="option"][aria-selected="true"] {{
+            background-color: var(--bg-card-alt) !important;
+            background: var(--bg-card-alt) !important;
+        }}
+
+        /* Selectbox control (covers Streamlit 1.62 React-Aria & BaseWeb) */
+        [data-testid="stSelectbox"] [role="combobox"],
+        [data-testid="stSelectbox"] [data-baseweb="select"] > div,
+        [data-testid="stSelectbox"] [data-baseweb="select"] > div > div,
+        [data-testid="stSelectbox"] [data-baseweb="select"] > div > div:last-child,
+        [data-testid="stSelectbox"] [data-baseweb="select"] span,
+        [data-testid="stSelectbox"] button,
+        [data-testid="stSelectbox"] input {{
+            background-color: var(--bg-input) !important;
+            background: var(--bg-input) !important;
+            color: var(--text-primary) !important;
+            border-color: var(--border-ui) !important;
+        }}
+        [data-testid="stSelectbox"] svg {{
+            color: var(--text-primary) !important;
+            fill: var(--text-primary) !important;
+        }}
+
+        /* Inputs, Chat Input & Placeholders */
+        [data-baseweb="base-input"],
+        [data-testid="stTextInput"] input,
+        [data-testid="stNumberInput"] input,
+        [data-testid="stChatInput"] > div,
+        [data-testid="stChatInput"] textarea {{
+            background-color: var(--bg-input) !important;
+            background: var(--bg-input) !important;
+            color: var(--text-primary) !important;
+            border-color: var(--border-ui) !important;
+        }}
+        [data-testid="stTextInput"] input::placeholder,
+        [data-testid="stNumberInput"] input::placeholder,
+        [data-testid="stChatInput"] textarea::placeholder {{
+            color: var(--text-muted) !important;
+            opacity: 1 !important;
+        }}
+        [data-testid="stChatInputSubmitButton"] {{
+            color: var(--tier-ai-accent) !important;
+        }}
+
+        /* Expanders, Alerts & File Uploader */
+        [data-testid="stExpander"] {{
+            background-color: var(--bg-elevated) !important;
+            border: 1px solid var(--border-ui) !important;
+            border-radius: 8px !important;
+        }}
+        [data-testid="stExpander"] summary,
+        [data-testid="stExpander"] summary *,
+        [data-testid="stAlert"] * {{
+            color: var(--text-primary) !important;
+        }}
+        [data-testid="stFileUploaderDropzone"] {{
+            background-color: var(--bg-input) !important;
+            border: 1px dashed var(--border-ui) !important;
+            color: var(--text-primary) !important;
+        }}
+        [data-testid="stFileUploaderDropzone"] * {{
+            color: var(--text-primary) !important;
+        }}
+
+        /* ── Buttons & Popover Triggers ───────────────────── */
+        .stButton > button,
+        [data-testid="stBaseButton-secondary"],
+        [data-testid="stBaseButton-primary"],
+        [data-testid="stPopover"] > div > button {{
+            background-color: var(--bg-elevated) !important;
+            background: var(--bg-elevated) !important;
+            border: 1px solid var(--border-ui) !important;
+            color: var(--text-primary) !important;
+            border-radius: 8px !important;
+            font-weight: 600 !important;
+            padding: 0.45rem 0.8rem !important;
+            min-height: 2.35rem !important;
+            height: auto !important;
+            transition: border-color 0.2s ease, background-color 0.2s ease !important;
+        }}
+        .stButton > button:hover,
+        .stButton > button:focus-visible,
+        [data-testid="stBaseButton-secondary"]:hover,
+        [data-testid="stPopover"] > div > button:hover {{
+            border-color: var(--tier-quran-accent) !important;
+            background-color: var(--bg-card-alt) !important;
+            background: var(--bg-card-alt) !important;
+            color: var(--text-primary) !important;
+        }}
+
+        /* ── Tabs & Segmented Controls ────────────────────── */
+        [data-testid="stTabs"] [role="tab"] {{
+            color: var(--text-muted) !important;
+            font-weight: 600 !important;
+        }}
+        [data-testid="stTabs"] [role="tab"][aria-selected="true"] {{
+            color: var(--text-primary) !important;
+            border-bottom: 3px solid var(--tier-quran-accent) !important;
+        }}
+        [data-testid="stAppViewContainer"] [data-testid="stButtonGroup"],
+        [data-testid="stAppViewContainer"] [data-testid="stSegmentedControl"] > div {{
+            background-color: var(--bg-elevated) !important;
+            border: 1px solid var(--border-ui) !important;
+            border-radius: 8px !important;
+            flex-wrap: nowrap !important;
+        }}
+        [data-testid="stAppViewContainer"] [data-testid="stButtonGroup"] button,
+        [data-testid="stAppViewContainer"] button[data-variant="segmented_control"],
+        [data-testid="stAppViewContainer"] [data-testid="stBaseButton-segmented_control"],
+        [data-testid="stAppViewContainer"] [data-testid="stSegmentedControl"] button {{
+            color: var(--text-primary) !important;
+            background-color: var(--bg-elevated) !important;
+            background: var(--bg-elevated) !important;
+            white-space: nowrap !important;
+        }}
+        [data-testid="stAppViewContainer"] [data-testid="stButtonGroup"] button *,
+        [data-testid="stAppViewContainer"] [data-testid="stSegmentedControl"] button * {{
+            color: inherit !important;
+        }}
+        [data-testid="stAppViewContainer"] [data-testid="stButtonGroup"] button[aria-checked="true"],
+        [data-testid="stAppViewContainer"] [data-testid="stButtonGroup"] button[aria-pressed="true"],
+        [data-testid="stAppViewContainer"] [data-testid="stBaseButton-segmented_controlActive"],
+        [data-testid="stAppViewContainer"] [data-testid="stSegmentedControl"] button[aria-checked="true"] {{
+            background-color: var(--tier-quran-badge-bg) !important;
+            background: var(--tier-quran-badge-bg) !important;
+            color: var(--tier-quran-accent) !important;
+            border: 1px solid var(--tier-quran-border) !important;
+            font-weight: 700 !important;
+        }}
+        [data-testid="stCheckbox"] label {{
+            white-space: nowrap !important;
+        }}
+
+        /* ── Responsive Column Stacking (Mobile <= 768px) ─── */
+        @media (max-width: 768px) {{
             [data-testid="stHorizontalBlock"] {{
                 flex-direction: column !important;
-                gap: 2rem !important;
+                gap: 0.75rem !important;
             }}
             [data-testid="stColumn"] {{
                 width: 100% !important;
             }}
-            
-            /* Target the Chat Panel Column directly via its unique content */
-            [data-testid="stColumn"]:has(.st-key-btn_close_scholar_panel),
-            [data-testid="stColumn"]:has([data-testid="stChatInput"]) {{
-                position: fixed !important;
-                inset: 0 !important;
-                width: 100% !important;
-                height: 100% !important;
-                z-index: 100000 !important;
-                background: #0F172A !important;
-                padding: 1rem !important;
-                overflow-y: auto !important;
-                display: block !important;
-                animation: slideUp 0.4s cubic-bezier(0.4, 0, 0.2, 1) forwards !important;
+        }}
+
+        /* ── Forced Colors Mode Fallback ──────────────────── */
+        @media (forced-colors: active) {{
+            .mushaf-card, .tier-card, .stButton > button {{
+                border: 1px solid CanvasText !important;
+                box-shadow: none !important;
             }}
-        }}
-
-        @keyframes slideUp {{
-            from {{ transform: translateY(100%); }}
-            to {{ transform: translateY(0); }}
-        }}
-
-        /* ── Buttons, Inputs & Micro-interactions ─────────── */
-        .stButton > button {{
-            background: rgba(255, 255, 255, 0.03) !important;
-            border: 1px solid var(--glass-border) !important;
-            color: #cbd5e1 !important;
-            border-radius: var(--sharp-radius) !important;
-            text-transform: uppercase;
-            letter-spacing: 1px;
-            font-weight: 600;
-            padding: 0.6rem 1rem !important;
-            transition: all 0.3s ease !important;
-        }}
-        .stButton > button:hover {{
-            border-color: var(--gold) !important;
-            background: rgba(212, 175, 55, 0.05) !important;
-            color: var(--gold) !important;
-            box-shadow: 0 0 20px rgba(212, 175, 55, 0.1) !important;
-        }}
-
-        /* High Visibility Mode for active verse */
-        .active-verse {{
-            border-left: 4px solid var(--gold) !important;
-            background: rgba(212, 175, 55, 0.05) !important;
-        }}
-
-        /* ── Scrollbar (Premium Gold Thin) ────────────────── */
-        ::-webkit-scrollbar {{ width: 5px; height: 5px; }}
-        ::-webkit-scrollbar-track {{ background: transparent; }}
-        ::-webkit-scrollbar-thumb {{ background: var(--gold); border-radius: 0; }}
-        
-        /* ── Animations ───────────────────────────────────── */
-        @keyframes fadeInSlide {{
-            from {{ opacity: 0; transform: translateY(10px); }}
-            to {{ opacity: 1; transform: translateY(0); }}
-        }}
-        .animate-reveal {{
-            animation: fadeInSlide 0.6s cubic-bezier(0.4, 0, 0.2, 1) forwards;
         }}
     </style>
     """,
@@ -236,21 +314,58 @@ st.markdown(
 render_sidebar()
 
 
-# ── Fetch Quran Data ──────────────────────────────────────────
+# ── Fetch Quran Data (Juz or Surah + Selected Script) ─────────
+nav_scope = st.session_state.get("nav_scope", "juz")
 current_juz = st.session_state.get("current_juz", 1)
+current_surah = st.session_state.get("current_surah", 1)
+arabic_script = st.session_state.get("arabic_script", "uthmani")
 
-# Fetch data if not already loaded or juz changed
-if not st.session_state.ayahs or st.session_state.get("_loaded_juz") != current_juz:
-    with st.spinner(f"Loading Juz {current_juz} — {JUZ_DATA.get(current_juz, {}).get('name', '')}..."):
-        ayahs = fetch_juz_combined(current_juz)
-        st.session_state.ayahs = ayahs
-        st.session_state._loaded_juz = current_juz
+needs_reload = (
+    not st.session_state.ayahs
+    or st.session_state.get("_loaded_scope") != nav_scope
+    or st.session_state.get("_loaded_script") != arabic_script
+    or (nav_scope == "juz" and st.session_state.get("_loaded_juz") != current_juz)
+    or (nav_scope == "surah" and st.session_state.get("_loaded_surah") != current_surah)
+)
+
+if needs_reload:
+    if nav_scope == "surah":
+        with st.spinner(f"Loading Surah {current_surah}..."):
+            ayahs = fetch_surah_combined(current_surah, script=arabic_script)
+            st.session_state.ayahs = ayahs
+            st.session_state._loaded_scope = "surah"
+            st.session_state._loaded_surah = current_surah
+            st.session_state._loaded_script = arabic_script
+    else:
+        with st.spinner(f"Loading Juz {current_juz} · {JUZ_DATA.get(current_juz, {}).get('name', '')}..."):
+            ayahs = fetch_juz_combined(current_juz, script=arabic_script)
+            st.session_state.ayahs = ayahs
+            st.session_state._loaded_scope = "juz"
+            st.session_state._loaded_juz = current_juz
+            st.session_state._loaded_script = arabic_script
 
 ayahs = st.session_state.ayahs
+
+# Resolve pending surah:ayah jump into the loaded list
+pending_ayah = st.session_state.get("pending_jump_ayah")
+if pending_ayah and ayahs:
+    matched_idx = next(
+        (idx for idx, item in enumerate(ayahs) if item.get("number_in_surah") == pending_ayah),
+        None,
+    )
+    if matched_idx is None:
+        max_ayah = ayahs[-1].get("number_in_surah", len(ayahs))
+        st.warning(f"Surah {current_surah} has {max_ayah} verses; showing Ayah 1.")
+        matched_idx = 0
+    st.session_state.current_ayah_index = matched_idx
+    st.session_state.inspected_ayah_index = matched_idx
+    st.session_state.last_ayah = matched_idx
+    st.session_state.pending_jump_ayah = None
+
 current_ayah_index = st.session_state.get("current_ayah_index", 0)
 
 
-# ── Main Layout: Quran View (left) + Chat Panel (right) ──────
+# ── Main Layout: Mushaf View + Optional Scholar AI Panel ──────
 show_chat = st.session_state.get("show_scholar_agent", False)
 
 if show_chat:
@@ -260,61 +375,41 @@ else:
     col_chat = None
 
 with col_main:
-    # Header
     render_header(ayahs, current_ayah_index)
-
-    selected_mode = st.selectbox(
-        "Choose Audio Language",
-        AUDIO_MODES,
-        index=AUDIO_MODES.index(st.session_state.get("audio_mode", AUDIO_MODES[0])),
-        key="audio_mode_top_select",
-    )
-    if selected_mode != st.session_state.get("audio_mode"):
-        st.session_state.audio_mode = selected_mode
-        st.rerun()
-
-    # Audio player (top)
     render_audio_player(ayahs, current_ayah_index)
-
-    # Quran dual-pane display
     render_quran_view(ayahs, current_ayah_index)
 
 if col_chat is not None:
     with col_chat:
-        # Scholar Agent chat panel
         render_chat_panel(ayahs)
 
-# ── Global Scroll Lock for Mobile ────────────────────────────
-if show_chat:
-    st.html(
-        """
-        <style>
-        @media (max-width: 992px) {
-            /* Lock the background app view when chat is open on mobile */
-            [data-testid="stAppViewContainer"] {
-                overflow: hidden !important;
-                height: 100vh !important;
-                position: fixed !important;
-                width: 100% !important;
-            }
-        }
-        </style>
-        """
-    )
 
-# ── Sync URL Parameters (Smart Resume Persistence) ────────────
-# Pushing these to the URL bar allows browsers to intrinsically remember 
-# the last read location via their history/autocomplete mechanisms without 
-# requiring a dedicated backend database.
-st.query_params["juz"] = st.session_state.get("current_juz", 1)
-st.query_params["ayah"] = st.session_state.get("current_ayah_index", 0)
+# ── Sync URL Parameters ───────────────────────────────────────
+st.query_params["scope"] = nav_scope
+if nav_scope == "surah":
+    st.query_params["surah"] = str(current_surah)
+    st.query_params.pop("juz", None)
+    if ayahs:
+        active_item = ayahs[min(st.session_state.get("current_ayah_index", 0), len(ayahs) - 1)]
+        st.query_params["surah_ayah"] = f"{active_item.get('surah_number', current_surah)}:{active_item.get('number_in_surah', 1)}"
+else:
+    st.query_params["juz"] = str(current_juz)
+    st.query_params.pop("surah", None)
+    st.query_params.pop("surah_ayah", None)
+st.query_params["ayah"] = str(st.session_state.get("current_ayah_index", 0))
 st.query_params["mode"] = st.session_state.get("audio_mode", "Arabic (Mishary Rashid)")
+st.query_params["theme"] = active_theme_key
+st.query_params["script"] = arabic_script
 
-# ── Global Disclaimer ────────────────────────────────────────────
+
+# ── Global Footer ─────────────────────────────────────────────
 st.html(
-    '<div style="text-align:center; padding:1rem 0 0.5rem 0; border-top:1px solid rgba(148,163,184,0.08); margin-top:2rem;">'
-    '<p style="font-size:0.6rem; color:#64748b; font-family:Inter,sans-serif; margin:0;">'
-    'Hidayah AI provides research assistance only. For fiqh rulings and religious guidance, consult qualified scholars. '
-    'Tafseer and Hadith sources are provided for verification. AI can make mistakes.'
-    '</p></div>'
+    f"""
+    <div style="text-align:center; padding:1rem 0 0.5rem 0; border-top:1px solid {tokens['border_subtle']}; margin-top:2rem;">
+        <p style="font-size:0.75rem; color:{tokens['text_muted']}; font-family:Inter,sans-serif; margin:0;">
+            Hidayah AI provides research assistance only. For fiqh rulings and religious guidance, consult qualified scholars.
+            Primary Tafsir and Hadith sources are displayed separately from AI summaries.
+        </p>
+    </div>
+    """
 )
