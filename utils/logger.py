@@ -1,12 +1,12 @@
 """
-Hidayah AI — Structured Logging
+Hidayah AI - Structured Logging
 Provides a consistent logger for all modules, replacing raw print() calls.
 """
 
 import logging
 import sys
 
-_LOG_FORMAT = "%(asctime)s [%(name)s] %(levelname)s — %(message)s"
+_LOG_FORMAT = "%(asctime)s [%(name)s] %(levelname)s - %(message)s"
 _DATE_FORMAT = "%H:%M:%S"
 
 

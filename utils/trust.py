@@ -1,5 +1,5 @@
 """
-Hidayah AI — Domain Trust Validation
+Hidayah AI - Domain Trust Validation
 Centralised hostname validation for all external source pipelines.
 """
 

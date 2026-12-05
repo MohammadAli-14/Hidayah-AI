@@ -1,5 +1,5 @@
 """
-Hidayah AI — Main Application Entry Point
+Hidayah AI - Main Application Entry Point
 Quranic Study & Research Companion
 
 Assembles theme tokens, navigation, Quran display, accessible audio player,
@@ -8,17 +8,17 @@ Run with: streamlit run app.py
 """
 
 import streamlit as st
+from utils.config import JUZ_DATA, THEMES, get_logo_favicon_data_uri
 
 st.set_page_config(
     page_title="Hidayah AI | Quranic Study & Research Companion",
-    page_icon="🕌",
+    page_icon=get_logo_favicon_data_uri("parchment"),
     layout="wide",
     initial_sidebar_state="expanded",
 )
 
 from utils.state import init_session_state
 from utils.quran_api import fetch_juz_combined, fetch_surah_combined
-from utils.config import JUZ_DATA, THEMES
 from ui.sidebar import render_sidebar
 from ui.header import render_header
 from ui.quran_display import render_quran_view
@@ -29,8 +29,8 @@ from ui.chat_panel import render_chat_panel
 # ── Initialize Session State ─────────────────────────────────
 init_session_state()
 
-active_theme_key = st.session_state.get("theme", "midnight")
-tokens = THEMES.get(active_theme_key, THEMES["midnight"])
+active_theme_key = st.session_state.get("theme", "parchment")
+tokens = THEMES.get(active_theme_key, THEMES["parchment"])
 font_scale = float(st.session_state.get("font_scale", 1.0))
 
 # ── Inject Google Fonts (Uthmani, Indo-Pak, Nastaliq Urdu, UI) ─
@@ -376,7 +376,8 @@ else:
 
 with col_main:
     render_header(ayahs, current_ayah_index)
-    render_audio_player(ayahs, current_ayah_index)
+    with st.container(key="sticky_audio_bar"):
+        render_audio_player(ayahs, current_ayah_index)
     render_quran_view(ayahs, current_ayah_index)
 
 if col_chat is not None:

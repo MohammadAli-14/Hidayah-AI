@@ -1,5 +1,5 @@
 """
-Hidayah AI — Session State Management
+Hidayah AI - Session State Management
 Initializes and manages all Streamlit session state variables.
 """
 
@@ -44,7 +44,7 @@ def init_session_state():
                 pending_jump_ayah = a_num
 
     initial_mode = q_mode if q_mode in AUDIO_MODES else AUDIO_MODES[0]
-    initial_theme = q_theme if q_theme in THEMES else "midnight"
+    initial_theme = q_theme if q_theme in THEMES else "parchment"
     initial_script = q_script if q_script in ARABIC_SCRIPTS else "uthmani"
 
     defaults = {
@@ -71,6 +71,7 @@ def init_session_state():
         "show_ur": True,
         "font_scale": 1.0,
         "khatam_mode": False,
+        "focus_active_ayah": True,
 
         # Audio
         "audio_mode": initial_mode,

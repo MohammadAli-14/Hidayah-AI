@@ -1,5 +1,5 @@
 """
-Hidayah AI — Intent Router Agent
+Hidayah AI - Intent Router Agent
 Uses Gemini 2.5 Flash-Lite for fast intent classification of user queries.
 Categories: VERSE_LOOKUP, SCHOLARLY_RESEARCH, PDF_ANALYSIS
 """

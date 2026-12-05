@@ -203,3 +203,37 @@ def test_streamlit_app_smoke():
         at.button(key="btn_toggle_scholar_header").click().run()
         assert not at.exception
         assert at.session_state["show_scholar_agent"] is True
+
+
+def test_audio_advance_syncs_inspected_ayah_and_scroll_flag():
+    import streamlit as st
+    from ui.audio_player import render_audio_player
+
+    sample_ayahs = [
+        {
+            "surah_number": 3,
+            "surah_name": "Aal-i-Imraan",
+            "number_in_surah": idx + 1,
+            "audio": f"https://example.com/{idx + 1}.mp3",
+            "arabic": "آية",
+            "english": "Verse",
+            "urdu": "آیت",
+        }
+        for idx in range(10)
+    ]
+
+    st.session_state.clear()
+    st.session_state["current_ayah_index"] = 5
+    st.session_state["inspected_ayah_index"] = 5
+    st.session_state["is_playing"] = False
+
+    with (
+        patch("ui.audio_player.audio_player", return_value={"ayahIndex": 6, "isPlaying": False}),
+        patch("ui.audio_player.st.rerun") as mock_rerun,
+    ):
+        render_audio_player(sample_ayahs, current_index=5)
+
+    assert st.session_state["current_ayah_index"] == 6
+    assert st.session_state["inspected_ayah_index"] == 6
+    assert st.session_state["_scroll_to_ayah"] == 6
+    mock_rerun.assert_called_once()

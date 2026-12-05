@@ -1,5 +1,5 @@
 """
-Hidayah AI — Context Retriever
+Hidayah AI - Context Retriever
 Builds grounded Tafseer/Hadith context for a given ayah or visible ayah window.
 """
 

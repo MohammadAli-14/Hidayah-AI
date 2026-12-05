@@ -1,5 +1,5 @@
 """
-Hidayah AI — Header & Reading Controls Component
+Hidayah AI - Header & Reading Controls Component
 Renders the slim inline header (Surah/Juz + opt-in Khatam badge + Scholar AI toggle),
 frequent inline reading toggles (Theme, Script, EN/UR, Audio Mode), and a popover for secondary preferences.
 """
@@ -11,8 +11,8 @@ from utils.sanitize import escape_html
 
 def render_header(ayahs: list[dict], current_index: int = 0):
     """Render the inline top header bar and reading controls without fixed z-index hacks."""
-    theme_key = st.session_state.get("theme", "midnight")
-    tokens = THEMES.get(theme_key, THEMES["midnight"])
+    theme_key = st.session_state.get("theme", "parchment")
+    tokens = THEMES.get(theme_key, THEMES["parchment"])
     nav_scope = st.session_state.get("nav_scope", "juz")
     current_juz = st.session_state.get("current_juz", 1)
     khatam_mode = st.session_state.get("khatam_mode", False)
@@ -25,11 +25,15 @@ def render_header(ayahs: list[dict], current_index: int = 0):
         surah_arabic = current_ayah.get("surah_arabic_name", "")
         rev_type = current_ayah.get("revelation_type", "")
 
-        page_start = (safe_idx // 5) * 5
-        page_end = min(page_start + 4, len(ayahs) - 1)
-        start_verse = ayahs[page_start].get("number_in_surah", 0)
-        end_verse = ayahs[page_end].get("number_in_surah", 0)
-        verse_range = f"Ayah {start_verse}–{end_verse}" if start_verse != end_verse else f"Ayah {start_verse}"
+        focus_active = st.session_state.get("focus_active_ayah", True)
+        if focus_active:
+            verse_range = f"Ayah {current_ayah.get('number_in_surah', 0)}"
+        else:
+            page_start = (safe_idx // 5) * 5
+            page_end = min(page_start + 4, len(ayahs) - 1)
+            start_verse = ayahs[page_start].get("number_in_surah", 0)
+            end_verse = ayahs[page_end].get("number_in_surah", 0)
+            verse_range = f"Ayah {start_verse}-{end_verse}" if start_verse != end_verse else f"Ayah {start_verse}"
     else:
         surah_name = "Select a Juz or Surah"
         surah_num = 0
@@ -168,8 +172,18 @@ def render_header(ayahs: list[dict], current_index: int = 0):
                 "30-Day Khatam Tracker",
                 value=st.session_state.get("khatam_mode", False),
                 key="popover_khatam_mode",
-                help="Labels Juz 1–30 as Khatam Day 1–30 in the header.",
+                help="Labels Juz 1-30 as Khatam Day 1-30 in the header.",
             )
             if khatam != st.session_state.get("khatam_mode", False):
                 st.session_state.khatam_mode = khatam
+                st.rerun()
+
+            focus_active = st.toggle(
+                "Focus Active Ayah (1-Verse View)",
+                value=st.session_state.get("focus_active_ayah", True),
+                key="popover_focus_active_ayah",
+                help="Show only the currently recited ayah directly below the audio player, or switch off for 5-ayah pages.",
+            )
+            if focus_active != st.session_state.get("focus_active_ayah", True):
+                st.session_state.focus_active_ayah = focus_active
                 st.rerun()

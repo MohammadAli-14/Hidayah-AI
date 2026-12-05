@@ -1,5 +1,5 @@
 """
-Hidayah AI — RAG Query Engine
+Hidayah AI - RAG Query Engine
 Retrieves relevant PDF chunks and generates answers using Gemini 2.5 Flash.
 Returns structured responses with explicit uploaded-PDF source attribution.
 """

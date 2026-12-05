@@ -1,5 +1,5 @@
 """
-Hidayah AI — Scholar Agent Chat Panel Component
+Hidayah AI - Scholar Agent Chat Panel Component
 Renders the Scholar AI right panel on a cool-slate epistemic tier (distinct from Quranic gold),
 with st.markdown prose rendering, inline fiqh/ikhtilaf notices, 3-tier grouped sources,
 and bottom-anchored chat input.
@@ -92,7 +92,7 @@ def _safe_markdown_url(url: str) -> str:
 
 def _render_chat_header(tokens: dict):
     """Render the Scholar AI panel header with inline close button."""
-    theme_key = st.session_state.get("theme", "midnight")
+    theme_key = st.session_state.get("theme", "parchment")
     col_head, col_close = st.columns([0.82, 0.18], vertical_alignment="center")
 
     with col_head:
@@ -338,7 +338,7 @@ def _process_query(query: str, ayahs: list[dict]):
 
 def render_chat_panel(ayahs: list[dict]):
     """Render the Scholar AI panel with bottom-anchored input."""
-    tokens = THEMES.get(st.session_state.get("theme", "midnight"), THEMES["midnight"])
+    tokens = THEMES.get(st.session_state.get("theme", "parchment"), THEMES["parchment"])
     _render_chat_header(tokens)
 
     # ── Chat History (Above Bottom Input) ─────────────────────

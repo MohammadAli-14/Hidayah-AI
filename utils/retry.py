@@ -1,5 +1,5 @@
 """
-Hidayah AI — Retry utility for HTTP requests.
+Hidayah AI - Retry utility for HTTP requests.
 Provides exponential-backoff retry for transient API failures.
 """
 
@@ -35,7 +35,7 @@ def get_with_retry(
             if resp.status_code in (429, 500, 502, 503, 504) and attempt <= retries:
                 wait = backoff * (2 ** (attempt - 1))
                 log.warning(
-                    "%s HTTP %s on attempt %d/%d — retrying in %.1fs",
+                    "%s HTTP %s on attempt %d/%d - retrying in %.1fs",
                     label, resp.status_code, attempt, retries + 1, wait,
                 )
                 time.sleep(wait)
@@ -46,7 +46,7 @@ def get_with_retry(
             if attempt <= retries:
                 wait = backoff * (2 ** (attempt - 1))
                 log.warning(
-                    "%s %s on attempt %d/%d — retrying in %.1fs",
+                    "%s %s on attempt %d/%d - retrying in %.1fs",
                     label, type(exc).__name__, attempt, retries + 1, wait,
                 )
                 time.sleep(wait)

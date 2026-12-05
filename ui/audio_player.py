@@ -1,5 +1,5 @@
 """
-Hidayah AI — Audio Player Component
+Hidayah AI - Audio Player Component
 Custom Streamlit component that auto-advances, distinguishes Tilawah vs. Translation,
 syncs theme into the iframe, and provides accessible loop/speed controls.
 """
@@ -66,7 +66,7 @@ def render_audio_player(ayahs: list[dict], current_index: int = 0):
 
     audio_mode = st.session_state.get("audio_mode", "Arabic (Mishary Rashid)")
     is_playing = st.session_state.get("is_playing", False)
-    theme = st.session_state.get("theme", "midnight")
+    theme = st.session_state.get("theme", "parchment")
     idx = min(current_index, len(ayahs) - 1)
 
     value = audio_player(
@@ -87,6 +87,8 @@ def render_audio_player(ayahs: list[dict], current_index: int = 0):
             if new_idx != st.session_state.get("current_ayah_index", 0):
                 st.session_state.current_ayah_index = new_idx
                 st.session_state.last_ayah = new_idx
+                st.session_state.inspected_ayah_index = new_idx
+                st.session_state._scroll_to_ayah = new_idx
                 should_rerun = True
 
         if isinstance(new_playing, bool) and new_playing != st.session_state.get("is_playing", False):

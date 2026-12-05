@@ -11,7 +11,7 @@ _audio_player = components.declare_component(
 )
 
 
-def audio_player(playlist, start_index=0, is_playing=False, theme="midnight", key=None):
+def audio_player(playlist, start_index=0, is_playing=False, theme="parchment", key=None):
     """Render the audio player component and return its latest state."""
     return _audio_player(
         playlist=playlist,

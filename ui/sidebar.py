@@ -1,5 +1,5 @@
 """
-Hidayah AI — Sidebar Component
+Hidayah AI - Sidebar Component
 Renders dual-theme SVG branding, direct Surah:Ayah navigation (Enter + button),
 Juz (1-30) and Surah (1-114) selectors, and Smart Resume.
 """
@@ -75,8 +75,8 @@ def _on_jump_enter():
 
 def render_sidebar():
     """Render the left navigation sidebar."""
-    theme_key = st.session_state.get("theme", "midnight")
-    tokens = THEMES.get(theme_key, THEMES["midnight"])
+    theme_key = st.session_state.get("theme", "parchment")
+    tokens = THEMES.get(theme_key, THEMES["parchment"])
 
     with st.sidebar:
         st.html(get_logo_svg(theme_key=theme_key, size=54, compact=False))

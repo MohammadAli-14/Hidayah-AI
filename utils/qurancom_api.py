@@ -1,5 +1,5 @@
 """
-Hidayah AI — Quran.com v4 Tafseer API Adapter
+Hidayah AI - Quran.com v4 Tafseer API Adapter
 Fetches real tafseer (not just translations) from Quran.com's v4 API.
 Provides Ibn Kathir, Maariful Quran, Jalalayn in English/Urdu/Arabic.
 
