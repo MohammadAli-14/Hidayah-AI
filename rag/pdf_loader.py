@@ -4,7 +4,7 @@ Extracts text from uploaded PDFs and splits into chunks for RAG.
 """
 
 import io
-from PyPDF2 import PdfReader
+from pypdf import PdfReader
 
 
 def extract_text_from_pdf(pdf_file) -> str:

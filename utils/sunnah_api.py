@@ -28,17 +28,20 @@ def _get_headers() -> dict:
     """Build API headers with key (cached for session)."""
     global _HEADERS
     if not _HEADERS and SUNNAH_API_KEY:
-        _HEADERS = {"x-api-key": SUNNAH_API_KEY}
+        _HEADERS = {"X-API-KEY": SUNNAH_API_KEY, "Accept": "application/json"}
     return _HEADERS
 
 
-def _grade_label(grades: list[dict]) -> str:
+_SAHIHAIN_COLLECTIONS = {"bukhari", "muslim"}
+
+
+def _grade_label(grades: list[dict], collection: str = "") -> str:
     """Extract the best authentication grade from a hadith's grade list.
 
     Returns one of: Sahih, Hasan, Da'if, or the raw grade string.
     """
     if not grades:
-        return "Unknown"
+        return "Sahih" if collection.lower() in _SAHIHAIN_COLLECTIONS else "Unknown"
     # Take the first (primary) grade
     grade_text = (grades[0].get("grade") or "").strip()
     lowered = grade_text.lower()
@@ -64,118 +67,170 @@ def _grade_to_confidence(grade: str) -> str:
     return "unverified"
 
 
+_SUNNAH_URL_RE = re.compile(
+    r"sunnah\.com/(?:([a-z]+):(\d+)|([a-z]+)/(\d+)(?:/(\d+))?)",
+    re.IGNORECASE,
+)
+
+
+def _extract_texts(item: dict) -> tuple[str, str]:
+    """Return (english_text, arabic_text) from a Sunnah.com API hadith item."""
+    hadith_en, hadith_ar = "", ""
+    for body in item.get("hadith", []):
+        lang = body.get("lang", "")
+        if lang == "en":
+            hadith_en = body.get("body", "")
+        elif lang == "ar":
+            hadith_ar = body.get("body", "")
+    return hadith_en, hadith_ar
+
+
+def _build_hadith_evidence(item: dict, collection: str, hadith_number: str = "") -> dict | None:
+    """Normalize a raw Sunnah.com API item into Hidayah AI evidence format."""
+    hadith_en, hadith_ar = _extract_texts(item)
+    text = hadith_en or hadith_ar
+    if not text:
+        return None
+
+    grades = item.get("grades", [])
+    grade = _grade_label(grades, collection=collection)
+    resolved_number = str(hadith_number or item.get("hadithNumber", ""))
+    book_number = str(item.get("bookNumber", ""))
+    collection_display = HADITH_COLLECTIONS.get(collection, collection)
+    canonical_url = (
+        f"https://sunnah.com/{collection}/{book_number}/{resolved_number}"
+        if book_number and resolved_number
+        else f"https://sunnah.com/{collection}"
+    )
+
+    return normalize_hadith(
+        source_name=f"Sunnah.com - {collection_display}",
+        title=f"{collection_display} {resolved_number}".strip(),
+        excerpt=text.strip(),
+        url=canonical_url,
+        language="en" if hadith_en else "ar",
+        citation_id=f"hadith:sunnah:{collection}:{resolved_number}",
+        canonical_url=canonical_url,
+        link_type="api_verified",
+        canonical_status=_grade_to_confidence(grade),
+        authority="Hadith Corpus - Authenticated",
+        metadata={
+            "collection": collection,
+            "collection_name": collection_display,
+            "hadith_number": resolved_number,
+            "book_number": book_number,
+            "grade": grade,
+            "grade_raw": grades,
+            "source_type": "hadith_collection",
+            "provider": "sunnah.com",
+        },
+    )
+
+
+def _parse_sunnah_reference(url: str) -> tuple[str, str, bool] | None:
+    """Extract (collection, number, is_book_only) from a sunnah.com URL if present."""
+    match = _SUNNAH_URL_RE.search(url or "")
+    if not match:
+        return None
+    if match.group(1) and match.group(2):
+        return match.group(1).lower(), match.group(2), False
+    coll = (match.group(3) or "").lower()
+    if coll not in HADITH_COLLECTIONS:
+        return None
+    if match.group(5):
+        return coll, match.group(5), False
+    if match.group(4):
+        return coll, match.group(4), True
+    return None
+
+
+def _fetch_hadith_from_book(
+    collection: str,
+    book_number: str,
+    query_tokens: list[str],
+    max_results: int = 2,
+) -> list[dict]:
+    """Hydrate hadiths from a Sunnah.com book endpoint and rank by keyword overlap."""
+    url = f"{SUNNAH_API_BASE}/collections/{collection}/books/{book_number}/hadiths"
+    try:
+        resp = get_with_retry(
+            url,
+            headers=_get_headers(),
+            params={"limit": 15, "page": 1},
+            timeout=12,
+            label=f"sunnah:book:{collection}:{book_number}",
+        )
+        if resp.status_code == 404:
+            return []
+        resp.raise_for_status()
+        scored: list[tuple[int, dict]] = []
+        for item in resp.json().get("data", []):
+            ev = _build_hadith_evidence(item, collection)
+            if not ev:
+                continue
+            text_lower = ev["excerpt"].lower()
+            score = sum(1 for tok in query_tokens if tok in text_lower) if query_tokens else 1
+            if score > 0:
+                scored.append((score, ev))
+        scored.sort(key=lambda pair: pair[0], reverse=True)
+        return [ev for _, ev in scored[:max_results]]
+    except requests.RequestException as e:
+        log.warning(f"sunnah.com book fetch error for {collection}/books/{book_number}: {e}")
+        return []
+
+
 @st.cache_data(ttl=3600, show_spinner=False)
 def search_hadith_by_keyword(
     keyword: str,
     collection: str = "",
     max_results: int = HADITH_MAX_RESULTS,
 ) -> list[dict]:
-    """Search for hadith by keyword across collections.
-
-    Args:
-        keyword: Search term (e.g., "fasting ramadan").
-        collection: Optional specific collection (e.g., "bukhari"). Empty = all.
-        max_results: Maximum results to return.
-
-    Returns:
-        List of normalized hadith evidence dicts.
-    """
+    """Discover sunnah.com references by keyword, then verify & hydrate via Sunnah.com v1 API."""
     if not SUNNAH_API_KEY:
         log.warning("SUNNAH_API_KEY not configured - skipping sunnah.com search")
         return []
 
-    headers = _get_headers()
-    results = []
+    from agents.web_search import search_web
 
-    # Search across priority collections if none specified
-    collections_to_search = (
-        [collection] if collection
-        else ["bukhari", "muslim", "abudawud", "tirmidhi", "nasai", "ibnmajah"]
+    tokens = [t.lower() for t in re.findall(r"[a-zA-Z]{4,}", keyword or "")]
+    clean_query = " ".join(re.findall(r"[a-zA-Z0-9]+", keyword or "")[:12])
+    if not clean_query:
+        return []
+
+    web_hits = search_web(
+        f"{collection} {clean_query}".strip(),
+        max_results=max_results * 2,
+        include_domains=["sunnah.com"],
     )
 
-    keywords = [
-        tok for tok in re.findall(r"[a-zA-Z]{4,}", (keyword or "").lower())
-        if tok not in {"verse", "surah", "quran", "allah", "those", "which", "their", "about", "there", "these", "before", "after", "upon"}
-    ]
-
-    scored_results: list[tuple[int, dict]] = []
-
-    for coll_name in collections_to_search:
-        url = f"{SUNNAH_API_BASE}/hadiths"
-        params = {
-            "collection": coll_name,
-            "limit": 50 if keywords else min(max_results, 5),
-            "page": 1,
-        }
-
-        try:
-            log.info(f"Searching sunnah.com: collection={coll_name}, keyword='{keyword[:60]}'")
-            resp = get_with_retry(url, headers=headers, params=params, timeout=12, label=f"sunnah:search:{coll_name}")
-            resp.raise_for_status()
-            data = resp.json()
-
-            for item in data.get("data", []):
-                hadith_en = ""
-                hadith_ar = ""
-                for body in item.get("hadith", []):
-                    lang = body.get("lang", "")
-                    if lang == "en":
-                        hadith_en = body.get("body", "")
-                    elif lang == "ar":
-                        hadith_ar = body.get("body", "")
-
-                text = hadith_en or hadith_ar
-                if not text:
-                    continue
-
-                if keywords:
-                    text_lower = text.lower()
-                    score = sum(1 for tok in keywords if tok in text_lower)
-                    if score == 0:
-                        continue
-                else:
-                    score = 1
-
-                grades = item.get("grades", [])
-                grade = _grade_label(grades)
-                hadith_number = item.get("hadithNumber", "")
-                book_number = item.get("bookNumber", "")
-                collection_display = HADITH_COLLECTIONS.get(coll_name, coll_name)
-                canonical_url = f"https://sunnah.com/{coll_name}/{book_number}/{hadith_number}" if book_number else f"https://sunnah.com/{coll_name}"
-
-                scored_results.append((
-                    score,
-                    normalize_hadith(
-                        source_name=f"Sunnah.com - {collection_display}",
-                        title=f"{collection_display} {hadith_number}",
-                        excerpt=text.strip(),
-                        url=canonical_url,
-                        language="en" if hadith_en else "ar",
-                        citation_id=f"hadith:sunnah:{coll_name}:{hadith_number}",
-                        canonical_url=canonical_url,
-                        link_type="api_verified",
-                        canonical_status=_grade_to_confidence(grade),
-                        authority="Hadith Corpus - Authenticated",
-                        metadata={
-                            "collection": coll_name,
-                            "collection_name": collection_display,
-                            "hadith_number": str(hadith_number),
-                            "book_number": str(book_number),
-                            "grade": grade,
-                            "grade_raw": grades,
-                            "source_type": "hadith_collection",
-                            "provider": "sunnah.com",
-                        },
-                    ),
-                ))
-
-        except requests.RequestException as e:
-            log.warning(f"sunnah.com API error for {coll_name}: {e}")
+    results: list[dict] = []
+    seen_ids: set[str] = set()
+    for hit in web_hits:
+        parsed = _parse_sunnah_reference(hit.get("url", ""))
+        if not parsed:
+            continue
+        coll, num, is_book_only = parsed
+        if collection and coll != collection.lower():
             continue
 
-    scored_results.sort(key=lambda pair: pair[0], reverse=True)
-    results = [item for _, item in scored_results[:max_results]]
-    log.info(f"sunnah.com returned {len(results)} matched hadith results")
+        candidates = (
+            _fetch_hadith_from_book(coll, num, tokens, max_results=max_results - len(results))
+            if is_book_only
+            else [h for h in [fetch_hadith_by_reference(coll, num)] if h]
+        )
+        for item in candidates:
+            cid = item.get("citation_id", "")
+            if cid and cid in seen_ids:
+                continue
+            if cid:
+                seen_ids.add(cid)
+            results.append(item)
+            if len(results) >= max_results:
+                break
+        if len(results) >= max_results:
+            break
+
+    log.info(f"sunnah.com API verified {len(results)} hadith results")
     return results
 
 
@@ -184,69 +239,25 @@ def fetch_hadith_by_reference(
     collection: str,
     hadith_number: str,
 ) -> dict | None:
-    """Fetch a specific hadith by collection and number.
-
-    Args:
-        collection: Collection name (e.g., "bukhari").
-        hadith_number: Hadith number within collection.
-
-    Returns:
-        Normalized hadith dict or None.
-    """
+    """Fetch a specific hadith by collection and number from Sunnah.com v1 API."""
     if not SUNNAH_API_KEY:
         log.warning("SUNNAH_API_KEY not configured")
         return None
 
     headers = _get_headers()
-    url = f"{SUNNAH_API_BASE}/hadiths/{collection}:{hadith_number}"
+    url = f"{SUNNAH_API_BASE}/collections/{collection}/hadiths/{hadith_number}"
 
     try:
-        resp = get_with_retry(url, headers=headers, timeout=12, label=f"sunnah:fetch:{collection}:{hadith_number}")
-        resp.raise_for_status()
-        item = resp.json()
-
-        hadith_en = ""
-        hadith_ar = ""
-        for body in item.get("hadith", []):
-            lang = body.get("lang", "")
-            if lang == "en":
-                hadith_en = body.get("body", "")
-            elif lang == "ar":
-                hadith_ar = body.get("body", "")
-
-        text = hadith_en or hadith_ar
-        if not text:
-            return None
-
-        grades = item.get("grades", [])
-        grade = _grade_label(grades)
-        book_number = item.get("bookNumber", "")
-        collection_display = HADITH_COLLECTIONS.get(collection, collection)
-        canonical_url = f"https://sunnah.com/{collection}/{book_number}/{hadith_number}" if book_number else f"https://sunnah.com/{collection}"
-
-        return normalize_hadith(
-            source_name=f"Sunnah.com - {collection_display}",
-            title=f"{collection_display} {hadith_number}",
-            excerpt=text.strip(),
-            url=canonical_url,
-            language="en" if hadith_en else "ar",
-            citation_id=f"hadith:sunnah:{collection}:{hadith_number}",
-            canonical_url=canonical_url,
-            link_type="api_verified",
-            canonical_status=_grade_to_confidence(grade),
-            authority="Hadith Corpus - Authenticated",
-            metadata={
-                "collection": collection,
-                "collection_name": collection_display,
-                "hadith_number": str(hadith_number),
-                "book_number": str(book_number),
-                "grade": grade,
-                "grade_raw": grades,
-                "source_type": "hadith_collection",
-                "provider": "sunnah.com",
-            },
+        resp = get_with_retry(
+            url,
+            headers=headers,
+            timeout=12,
+            label=f"sunnah:fetch:{collection}:{hadith_number}",
         )
-
+        if resp.status_code == 404:
+            return None
+        resp.raise_for_status()
+        return _build_hadith_evidence(resp.json(), collection, hadith_number)
     except requests.RequestException as e:
         log.warning(f"sunnah.com fetch error for {collection}:{hadith_number}: {e}")
         return None

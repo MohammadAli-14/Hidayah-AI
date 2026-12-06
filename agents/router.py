@@ -4,11 +4,14 @@ Uses Gemini 2.5 Flash-Lite for fast intent classification of user queries.
 Categories: VERSE_LOOKUP, SCHOLARLY_RESEARCH, PDF_ANALYSIS
 """
 
+import re
 from google import genai
 from utils.config import MODEL_ROUTER, GEMINI_API_KEY, get_gemini_client
 from utils.logger import get_logger
 
 log = get_logger("router")
+
+_EXPLICIT_VERSE_RE = re.compile(r"\b([1-9][0-9]{0,2}):([1-9][0-9]{0,2})\b")
 
 ROUTER_SYSTEM_PROMPT = """You are an intent classifier for an Islamic Quranic research application called Hidayah AI.
 
@@ -27,6 +30,12 @@ def classify_intent(query: str, active_pdf_name: str | None = None) -> str:
     Classify user intent using Gemini 2.5 Flash-Lite (fastest model).
     Returns one of: VERSE_LOOKUP, SCHOLARLY_RESEARCH, PDF_ANALYSIS
     """
+    if not active_pdf_name:
+        verse_match = _EXPLICIT_VERSE_RE.search(query or "")
+        if verse_match and 1 <= int(verse_match.group(1)) <= 114:
+            log.info("Deterministic route: VERSE_LOOKUP (explicit surah:ayah reference)")
+            return "VERSE_LOOKUP"
+
     client = get_gemini_client()
     if not client:
         return "SCHOLARLY_RESEARCH"

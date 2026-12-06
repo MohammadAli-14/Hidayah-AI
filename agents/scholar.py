@@ -11,7 +11,7 @@ from agents.web_search import search_web
 from agents.context_retriever import get_context_bundle_for_window
 from utils.evidence import classify_hadith_grade, detect_fiqh_or_ruling_query
 from utils.quran_api import fetch_surah_combined
-from utils.trust import classify_source_authority, is_trusted_scholarly
+from utils.trust import SCHOLARLY_TRUSTED_DOMAINS, classify_source_authority, is_trusted_scholarly
 from utils.logger import get_logger
 
 log = get_logger("scholar")
@@ -195,7 +195,10 @@ def get_scholar_response(
                     context_parts.append("Related Hadith references:\n" + "\n\n".join(hadith_context_lines[:5]))
 
         elif intent == "SCHOLARLY_RESEARCH":
-            web_results = search_web(f"Islamic scholarly {query}")
+            web_results = search_web(
+                f"Islamic scholarly {query}",
+                include_domains=SCHOLARLY_TRUSTED_DOMAINS,
+            )
             trusted_results = []
             for r in (web_results or []):
                 url = r.get("url", "")
