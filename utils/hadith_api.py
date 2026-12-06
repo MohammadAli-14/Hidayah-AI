@@ -67,8 +67,11 @@ def _fetch_tavily_domain_results(
     if ayah_text_english:
         query = f"{query} {ayah_text_english[:140]}"
 
-    domain_filter = " OR ".join(f"site:{d}" for d in allowed_domains)
-    results = search_web(f"{query} {domain_filter}", max_results=max_results)
+    results = search_web(
+        query,
+        max_results=max_results,
+        include_domains=allowed_domains,
+    )
     normalized = []
 
     for item in results:

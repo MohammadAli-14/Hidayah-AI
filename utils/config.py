@@ -286,12 +286,13 @@ QURANCOM_API_BASE = "https://api.quran.com/api/v4"
 QURANCOM_TAFSIRS = {
     "en": [
         {"id": 169, "name": "Tafsir Ibn Kathir", "language": "en"},
-        {"id": 171, "name": "Maariful Quran", "language": "en"},
-        {"id": 168, "name": "Tafsir al-Jalalayn", "language": "en"},
+        {"id": 168, "name": "Ma'arif al-Qur'an", "language": "en"},
+        {"id": 817, "name": "Tazkirul Quran", "language": "en"},
     ],
     "ur": [
-        {"id": 159, "name": "Tafsir Ibn Kathir (Urdu)", "language": "ur"},
-        {"id": 819, "name": "Maariful Quran (Urdu)", "language": "ur"},
+        {"id": 159, "name": "Bayan ul Quran", "language": "ur"},
+        {"id": 160, "name": "Tafsir Ibn Kathir (Urdu)", "language": "ur"},
+        {"id": 818, "name": "Tazkir ul Quran (Urdu)", "language": "ur"},
     ],
     "ar": [
         {"id": 93, "name": "Tafsir al-Tabari", "language": "ar"},

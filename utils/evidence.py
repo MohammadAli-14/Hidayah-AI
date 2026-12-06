@@ -52,10 +52,30 @@ def filter_and_partition_hadith(items: list[dict]) -> tuple[list[dict], list[dic
     return primary, weak
 
 
+_STANDARD_DISCLAIMERS = (
+    "Please verify with qualified scholars for specific rulings.",
+    "For verified Islamic rulings, consult primary sources and qualified scholars.",
+)
+
+
+_FIQH_ANSWER_RE = re.compile(
+    r"\b("
+    r"fiqh|fatwa|fatawa|halal|haram|haraam|makruh|mustahab|wajib|fard|"
+    r"permissible|forbidden|prohibited|madhhab|madhab|hanafi|shafi|maliki|hanbali|"
+    r"ikhtilaf|kaffarah|fidyah|qada|zakat|talaq|nikah|jaiz|najaiz"
+    r")\b",
+    re.IGNORECASE,
+)
+
+
 def detect_fiqh_or_ruling_query(query: str, answer: str = "") -> bool:
     """Detect whether a user query or answer touches fiqh rulings or ikhtilaf."""
-    combined = f"{query or ''}\n{answer or ''}"
-    return bool(_FIQH_QUERY_RE.search(combined))
+    if _FIQH_QUERY_RE.search(query or ""):
+        return True
+    cleaned_answer = answer or ""
+    for disclaimer in _STANDARD_DISCLAIMERS:
+        cleaned_answer = cleaned_answer.replace(disclaimer, "")
+    return bool(_FIQH_ANSWER_RE.search(cleaned_answer))
 
 
 def format_confidence(

@@ -237,3 +237,70 @@ def test_audio_advance_syncs_inspected_ayah_and_scroll_flag():
     assert st.session_state["inspected_ayah_index"] == 6
     assert st.session_state["_scroll_to_ayah"] == 6
     mock_rerun.assert_called_once()
+
+
+def test_fiqh_disclaimer_does_not_trigger_false_positive():
+    assert (
+        detect_fiqh_or_ruling_query(
+            "What does 1:1 mean?",
+            "In the name of Allah.\nPlease verify with qualified scholars for specific rulings.",
+        )
+        is False
+    )
+
+
+def test_router_deterministic_verse_lookup():
+    from agents.router import classify_intent
+
+    assert classify_intent("Explain Surah Al-Fatiha 1:1") == "VERSE_LOOKUP"
+
+
+def test_sunnah_reference_endpoint_and_scholar_domain_filter():
+    from unittest.mock import MagicMock
+    from utils.sunnah_api import fetch_hadith_by_reference
+    from utils.trust import SCHOLARLY_TRUSTED_DOMAINS
+    from agents.scholar import get_scholar_response
+
+    fetch_hadith_by_reference.clear()
+    mock_resp = MagicMock()
+    mock_resp.status_code = 200
+    mock_resp.json.return_value = {
+        "bookNumber": "1",
+        "hadithNumber": "1",
+        "hadith": [{"lang": "en", "body": "Actions are judged by intentions."}],
+        "grades": [],
+    }
+
+    with (
+        patch("utils.sunnah_api.SUNNAH_API_KEY", "test-key"),
+        patch("utils.sunnah_api.get_with_retry", return_value=mock_resp) as mock_get,
+    ):
+        item = fetch_hadith_by_reference("bukhari", "1")
+        assert item is not None
+        assert item["metadata"]["grade"] == "Sahih"
+        assert "/collections/bukhari/hadiths/1" in mock_get.call_args.args[0]
+
+    from utils.hadith_api import fetch_web_commentary
+    from utils.config import COMMENTARY_TRUSTED_DOMAINS
+
+    fetch_web_commentary.clear()
+    with patch(
+        "agents.web_search.search_web",
+        return_value=[{"title": "IslamQA", "url": "https://islamqa.info/en/1", "content": "Commentary"}],
+    ) as mock_comm_search:
+        comm = fetch_web_commentary("In the name of God", "Al-Faatiha", 1)
+        assert mock_comm_search.call_args.kwargs["include_domains"] == COMMENTARY_TRUSTED_DOMAINS
+        assert len(comm) == 1
+
+    mock_client = MagicMock()
+    mock_client.models.generate_content.return_value = MagicMock(text="Scholarly summary.")
+    with (
+        patch("agents.scholar.get_gemini_client", return_value=mock_client),
+        patch(
+            "agents.scholar.search_web",
+            return_value=[{"title": "IslamQA", "url": "https://islamqa.info/en/1", "content": "Fasting rule"}],
+        ) as mock_search,
+    ):
+        res = get_scholar_response("fasting rules", "SCHOLARLY_RESEARCH")
+        assert mock_search.call_args.kwargs["include_domains"] == SCHOLARLY_TRUSTED_DOMAINS
+        assert len(res["sources"]) == 1

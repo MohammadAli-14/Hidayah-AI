@@ -9,7 +9,11 @@ from utils.logger import get_logger
 log = get_logger("web_search")
 
 
-def search_web(query: str, max_results: int = 5) -> list[dict]:
+def search_web(
+    query: str,
+    max_results: int = 5,
+    include_domains: list[str] | None = None,
+) -> list[dict]:
     """
     Search the web using Tavily API.
     Returns a list of result dicts: [{"title": ..., "url": ..., "content": ...}, ...]
@@ -24,12 +28,16 @@ def search_web(query: str, max_results: int = 5) -> list[dict]:
         client = TavilyClient(api_key=TAVILY_API_KEY)
 
         log.info(f"Searching web for: '{query[:80]}'")
-        response = client.search(
-            query=query,
-            search_depth="advanced",
-            max_results=max_results,
-            include_answer=True,
-        )
+        search_kwargs = {
+            "query": query,
+            "search_depth": "advanced",
+            "max_results": max_results,
+            "include_answer": True,
+        }
+        if include_domains:
+            search_kwargs["include_domains"] = include_domains
+
+        response = client.search(**search_kwargs)
 
         results = []
 
